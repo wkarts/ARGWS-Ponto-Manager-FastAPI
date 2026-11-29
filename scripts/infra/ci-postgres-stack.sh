@@ -77,4 +77,6 @@ python3 -m pytest -q tests/test_postgres.py
 # State is not discarded on restart. No image in this check is pushed.
 "${dc[@]}" restart web worker
 "${dc[@]}" --profile worker up -d --wait --wait-timeout 120 web worker
+# Compose can reassign a loopback bind configured with port 0 after restart.
+web=$("${dc[@]}" port web 8000)
 curl --fail --silent --show-error "http://$web/health/live" | jq -e '.status=="ok"'
