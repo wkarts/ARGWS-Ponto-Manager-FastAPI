@@ -38,6 +38,13 @@ if [[ "${PONTO_OBJECT_LOCAL_QA:-}" != 1 ]]; then "${vol[@]}" pull objects; fi
 timeout 70 "${vol[@]}" run --rm --no-deps object-transfer init
 "${vol[@]}" run --rm --no-deps object-transfer put "$checksum"
 sudo rm -- "$tmp/transfer/$checksum.sqlite3"
+# Keep the MinIO object live across an isolated rollout/rollback of the app;
+# the backup transfer test below confirms it is byte-identical afterwards.
+if [[ -n "${3:-}" ]]; then
+  [[ "$3" == "ponto-web-ci:ponto-img-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]]
+  sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT \
+    python3 scripts/deploy/verify-rollout.py "$snapshot" "$3"
+fi
 "${vol[@]}" up -d --no-build --force-recreate objects
 timeout 70 "${vol[@]}" run --rm --no-deps object-transfer init
 "${vol[@]}" run --rm --no-deps object-transfer get "$checksum"

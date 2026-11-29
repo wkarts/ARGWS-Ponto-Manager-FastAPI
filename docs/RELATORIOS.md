@@ -45,3 +45,33 @@ opcionais. A lista expõe os SHA-256 dos cartões mensais que compõem cada linh
 Adaptação do recorte demonstrado em `apurar_periodo_internal` do desktop de
 referência; não reproduz as saídas ou regras de cálculo que o cartão web ainda
 não suporta.
+
+## Relatórios gerados
+
+Em **Relatórios → Consultar relatórios**, operadores da empresa e administradores
+podem escolher **Arquivar este CSV** para manter uma cópia exata do lote ou
+detalhe exibido. O servidor confere o SHA-256 da consulta antes de gravar; se a
+apuração mudar, atualize a consulta. Uma repetição do mesmo pedido pelo mesmo
+operador devolve o primeiro recibo, sem duplicar conteúdo. O botão comum de
+CSV continua sem fazer gravações.
+
+A guia **Relatórios gerados** lista por competência e tipo, com autor, momento
+UTC e SHA-256. A descarga verifica os bytes armazenados antes de responder,
+não recalcula o cartão nem segue caminhos do desktop. Somente operador da
+empresa ou administrador tem acesso a essa guia e aos arquivos; leitor mantém
+suas consultas usuais, mas não o arquivo histórico. Vínculo restrito a
+estabelecimento continua sem acesso de RH à empresa inteira.
+
+O web guarda somente CSV produzido pelos relatórios operacionais mensais
+(Horas, Pendências e Arquivo de fechamentos), até 512 KiB por arquivo, com
+limites de 1.000 arquivos e 64 MiB por empresa. O limite não apaga nada. Os
+arquivos entram no backup SQLite, que deve ficar privado. Não há importação
+automática dos arquivos externos já registrados no desktop; um caminho
+histórico no banco de origem não prova o conteúdo. Para transpor esses
+arquivos, a origem precisa fornecer os bytes autorizados e o mapeamento de
+escopo. Nenhum CSV equivale a relatório oficial de folha/REP.
+
+API: `POST /api/v1/companies/{id}/reports/generated` com a seleção da
+consulta, `expected_hash` (o `archive_sha256` retornado na consulta)
+e `request_id` UUID; listagem `GET .../reports/generated?month=AAAA-MM`
+(opcionais: `kind,before,limit`); download `GET .../reports/generated/{id}/download`.

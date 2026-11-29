@@ -4,7 +4,7 @@ Inventário funcional para decidir a migração com o proprietário. “Pendente
 
 **Como ler:** “parcial” indica fluxo equivalente apenas no recorte explicitado, não paridade. Os testes do piloto usam dados sintéticos; estabilidade em um laboratório não é homologação pelo setor de pessoal. Cada ampliação deve incluir caso legado de referência, teste sintético, exclusão entre empresas, comparação antes/depois e plano de retorno.
 
-| Família | Situação até esta entrega | Pendências e critério de validação |
+| Família | Retrato inicial (histórico) | Pendências da primeira revisão e critério de validação |
 |---|---|---|
 | Início e contexto | Menu operacional e seleção da empresa | Dashboard de acompanhamento, atalhos e início por perfil; comparar as ações disponíveis a cada papel. |
 | Empresas e pessoas | CLI de empresa; cadastro mínimo com identificador AFD, admissão/desligamento | Cadastro completo de empresas, funcionários, departamentos, funções, centros de custo e mudanças de vínculo. Confrontar a pessoa correta em troca de departamento e múltiplos contratos. |
@@ -93,3 +93,30 @@ O processamento coletivo demonstrado no desktop em `banco_horas_processar_period
 tem um recorte web em [Banco por seleção](BANCO-HORAS.md#conciliação-por-seleção)
 com prévia, aprovação e recibo por empresa/vínculo. Não replica a exclusão
 ampla do original nem grava complemento de folha ou gera sincronização genérica.
+
+### Relatórios gerados
+
+O desktop `b62a12f2:src-tauri/src/commands/reports.rs:94–256` distingue
+registro, listagem e download de arquivos já gerados. O [arquivo
+operacional web](RELATORIOS.md#relatórios-gerados) reproduz essas ações para os
+CSVs mensais verificados, preservando bytes e autoria por empresa. Não
+confunde a versão armazenada com nova apuração. Os arquivos antigos residem
+fora da base em boa parte dos casos: para reconciliar seu conteúdo, é
+necessário o conjunto de bytes originais e o escopo autorizado, não apenas
+uma cópia do SQLite. Os formatos fora do recorte permanecem na matriz.
+
+### O que precisa de dados de aceite (não de credenciais)
+
+| Aceite externo | Evidência mínima que resolve a dúvida |
+|---|---|
+| Paridade de folha, adicional noturno, banco e convenções | Uma competência já encerrada com exemplos anonimizados de semana comum, virada, 12×36, feriado, ausência, hora extra e compensação; cartão/banco/folha produzidos a partir das mesmas entradas e lista das regras aprovadas (inclusive prioridade, arredondamento e vigência). Os números esperados devem ser definidos pelo responsável pelo DP. |
+| Arquivos oficiais | Nome e revisão do leiaute que o cliente usa, manual oficial ou do fornecedor e um conjunto estruturalmente idêntico de entrada/saída de referência. Não envie chaves privadas. Com arquivos assinados, combine uma prova separada sem a chave de produção. |
+| Equipamento/firmware | Modelo, firmware e modo de conexão; exportações anonimizadas de intervalos conhecidos, incluindo intervalo vazio e reenvio; só depois teste em equipamento de bancada sem coletor concorrente. |
+| Relatórios gerados antigos | IDs de `relatorios_gerados`, competência e vínculo empresa/funcionário explícitos, arquivos externos originais selecionados e manifesto de SHA-256. A tabela não traz os bytes de relatórios guardados no disco. |
+| Migração histórica abrangente | Backup SQLite consistente e autorizado, saneado de dados desnecessários, junto de arquivos externos que devam ser mantidos; correspondência de empresas/vínculos e um período conferido antes e depois. |
+| Integrações ainda usadas | Lista de sistemas consumidores, respectivas versões e contratos de payload/retorno/idempotência que precisam ser preservados. Exemplos fictícios bastam para a primeira comparação. |
+
+Ainda são trabalhos reproduzíveis sem essas amostras: refinar permissões de
+tratamento, ampliar tipos operacionais de arquivo de relatórios já gerados e
+adicionar diagnósticos de fila simulável. Estas tarefas não devem ser
+confundidas com validar folha, firmware ou migração real.

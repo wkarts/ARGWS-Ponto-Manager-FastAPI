@@ -94,6 +94,8 @@ def initialize(path: Path):
         db.executescript(BANK_SCHEMA)
         from .bank_batch import SCHEMA as BATCH_SCHEMA
         db.executescript(BATCH_SCHEMA)
+        from .report_archive import SCHEMA as REPORT_ARCHIVE_SCHEMA
+        db.executescript(REPORT_ARCHIVE_SCHEMA)
         db.execute("BEGIN IMMEDIATE")
         if "notice" not in {r[1] for r in db.execute("PRAGMA table_info(job)")}:
             db.execute("ALTER TABLE job ADD COLUMN notice TEXT")

@@ -73,12 +73,12 @@ probe verify
 probe_tls persist
 echo "Restauração de backup comprovada em volume descartável independente."
 if [[ -n "${PONTO_OBJECT_IMAGE:-}" ]]; then
-  bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
+  bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup" "$tag"
 else
   object_tag=$(bash scripts/deploy/build-objects-qa.sh)
   # No public mirror is assumed; this image stays only in the isolated runner.
   PONTO_OBJECT_IMAGE="$object_tag" PONTO_OBJECT_LOCAL_QA=1 \
-    bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
+    bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup" "$tag"
   docker image rm "$object_tag" >/dev/null
 fi
 "${compose[@]}" --profile worker up -d --no-build --wait --wait-timeout 90

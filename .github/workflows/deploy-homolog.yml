@@ -1,0 +1,60 @@
+name: Rollout homologação aprovado
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Deploy ou rollback (proxy já em manutenção)"
+        type: choice
+        options: [deploy, rollback]
+        required: true
+      active_pin:
+        description: "Imagem@sha256 atualmente ativa, conforme recibo"
+        type: string
+        required: true
+      target_pin:
+        description: "Imagem@sha256 revisada para ativar"
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ponto-homolog-rollout
+  cancel-in-progress: false
+jobs:
+  rollout:
+    if: github.ref == 'refs/heads/develop' && github.ref_protected && github.repository == 'wkarts/ARGWS-Ponto-Manager-FastAPI'
+    environment: ponto-homologacao
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ENABLED: ${{ vars.PONTO_HOMOLOG_ENABLE }}
+      SSH_HOST: ${{ vars.PONTO_HOMOLOG_SSH_HOST }}
+      SSH_PORT: ${{ vars.PONTO_HOMOLOG_SSH_PORT }}
+      SSH_USER: ${{ vars.PONTO_HOMOLOG_SSH_USER }}
+      SSH_KEY: ${{ secrets.PONTO_HOMOLOG_SSH_KEY }}
+      SSH_KNOWN: ${{ secrets.PONTO_HOMOLOG_KNOWN_HOSTS }}
+      OP: ${{ inputs.operation }}
+      ACTIVE: ${{ inputs.active_pin }}
+      TARGET: ${{ inputs.target_pin }}
+    steps:
+      - name: Conferir destino e aplicar somente comando aprovado
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ENABLED" == true ]] || { echo "Destino não autorizado neste Environment."; exit 2; }
+          [[ "$OP" == deploy || "$OP" == rollback ]]
+          pin='^ghcr\.io/wkarts/argws-ponto-manager-fastapi(-homolog)?@sha256:[a-f0-9]{64}$'
+          [[ "$ACTIVE" =~ $pin && "$TARGET" =~ $pin && "$ACTIVE" != "$TARGET" ]]
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]+$ && "$SSH_USER" =~ ^[a-z_][a-z0-9_-]+$ ]]
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ && "$SSH_KEY" && "$SSH_KNOWN" ]]
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          printf '%s\n' "$SSH_KEY" >"$tmp/key"
+          printf '%s\n' "$SSH_KNOWN" >"$tmp/known"
+          unset SSH_KEY SSH_KNOWN
+          ssh -F /dev/null -T -p "$SSH_PORT" -i "$tmp/key" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o PasswordAuthentication=no -o ConnectTimeout=12 -o ServerAliveInterval=10 \
+            -o "UserKnownHostsFile=$tmp/known" -o GlobalKnownHostsFile=/dev/null \
+            "$SSH_USER@$SSH_HOST" "$OP $ACTIVE $TARGET"
