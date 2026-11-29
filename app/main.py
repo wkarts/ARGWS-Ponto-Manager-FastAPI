@@ -14,6 +14,7 @@ from .config import Config
 from . import operational_permissions as op
 from .db import connect, initialize
 from . import establishments as units
+from . import company_bridge as cb
 
 
 class Review(BaseModel):
@@ -46,7 +47,7 @@ def create_app(config=None):
             length = request.headers.get("content-length")
             if length is None:
                 return Response(status_code=411)
-            maximum = 4*((LIMIT+2)//3)+4096 if request.url.path=="/api/v1/ponto-manager/conector/afd" else LIMIT
+            maximum = 4*((LIMIT+2)//3)+4096 if request.url.path in {"/api/v1/ponto-manager/conector/afd",cb.PREFIX+"/afd"} else LIMIT
             if not length.isdigit() or len(length)>12 or int(length)>maximum:
                 return Response(status_code=413)
             if request.url.path.startswith("/api/v1/") and not request.url.path.endswith("/afd") and request.headers.get("content-type", "").split(";")[0] != "application/json":
@@ -78,8 +79,14 @@ def create_app(config=None):
     app.include_router(push_router(config))
     from .push_commands import command_router
     app.include_router(command_router(config))
-    from .bridge_rep import routers as bridge_routers
+    from .bridge_rep import routers as bridge_routers, online_router
     for bridge in bridge_routers(config,actor):
+        app.include_router(bridge)
+    v3=dict(prefix=cb.PREFIX,known=cb.known,resolve=cb.resolve,company_scope=True)
+    app.include_router(push_router(config,**v3))
+    app.include_router(command_router(config,**v3))
+    app.include_router(online_router(config,**dict(v3,prefix=cb.PREFIX+"/rep")))
+    for bridge in cb.routers(config,actor):
         app.include_router(bridge)
     app.include_router(units.router(config,actor))
     app.include_router(bootstrap.router(config))
@@ -140,8 +147,9 @@ def create_app(config=None):
             if eid is None:return []
             allowed=units.device_allowed(db,user,eid,write=True)
             enabled=units.receiver_enabled(db,eid)
+            company_bridge_enabled=cb.enabled(db,company_id)
             policy=op.choices(db,user,company_id,allowed)
-            return [dict(r,can_write=allowed,can_receive=policy[op.RECEIVE],can_review=policy[op.TREAT],receiver_enabled=enabled) for r in db.execute("""SELECT id,name,timezone,last_nsr,establishment_id,
+            return [dict(r,can_write=allowed,can_receive=policy[op.RECEIVE],can_review=policy[op.TREAT],receiver_enabled=enabled,company_bridge_enabled=company_bridge_enabled) for r in db.execute("""SELECT id,name,timezone,last_nsr,establishment_id,
                  connector_uuid IS NOT NULL AS paired FROM device WHERE company_id=? AND establishment_id=? ORDER BY name""",(company_id,eid))]
 
     @app.get("/api/v1/devices/{device_id}/marks")

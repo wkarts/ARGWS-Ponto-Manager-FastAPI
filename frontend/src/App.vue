@@ -3,6 +3,7 @@ import Admin from "./Admin.vue";
 import Timecards from "./Timecards.vue";
 import RepExport from "./RepExport.vue";
 import RepBridge from "./RepBridge.vue";
+import CompanyBridge from "./CompanyBridge.vue";
 import Dashboard from "./Dashboard.vue";
 import Reports from "./Reports.vue";
 import Organization from "./Organization.vue";
@@ -14,7 +15,7 @@ const login=ref({kind:null,csrf_token:null}), signingOut=ref(false);
 const administrator=ref(false), establishments=ref([]), establishmentId=ref(""), wholeCompany=computed(()=>companies.value.find(c=>c.id===companyId.value)?.whole_company===true);
 const wholeViews=["cards","dashboard","organization","reports","rep","bridge"];
 
-const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",...(wholeCompany.value?{cards:"Cartão de ponto",dashboard:"Painel",organization:"Organização",reports:"Relatórios",rep:"Exportação para REP",bridge:"Operações do REP"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
+const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",...(wholeCompany.value?{cards:"Cartão de ponto",dashboard:"Painel",organization:"Organização",reports:"Relatórios",rep:"Exportação para REP",bridge:"Operações do REP"}:{}),...(administrator.value?{integrations:"API / Integrações",admin:"Configuração"}:{})}));
 const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",running:"Em execução",done:"Concluída",failed:"Falhou"};
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
@@ -133,7 +134,7 @@ onMounted(safe(async()=>{
     <button class="toggle" :aria-expanded="!compact" :aria-label="compact?'Expandir navegação':'Recolher navegação'" @click="compact=!compact">{{ compact ? "›" : "‹" }}</button>
     <nav aria-label="Áreas de consulta"><span class="caption">OPERAÇÃO</span>
       <button v-for="(label,key) in sections" :key="key" class="nav-link" :class="{active:view===key}" :aria-current="view===key?'page':undefined" :aria-label="label" :title="label" @click="view=key">
-        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",dashboard:"▥",organization:"◎",reports:"▧",rep:"⇩",bridge:"⇄",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
+        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",dashboard:"▥",organization:"◎",reports:"▧",rep:"⇩",bridge:"⇄",integrations:"⇋",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
       </button>
     </nav>
     <div class="aside-footer">Ponto Manager Web <span>Piloto FastAPI</span></div>
@@ -147,6 +148,7 @@ onMounted(safe(async()=>{
     </header>
     <main>
       <Admin v-if="view==='admin' && administrator" :api="api" @changed="refreshCompanies" />
+      <CompanyBridge v-else-if="view==='integrations' && administrator" :key="companyId" :api="api" :company="companyId" @changed="refreshCompanies" />
       <Dashboard v-else-if="view==='dashboard' && companyId" :key="companyId" :company="companyId" :api="api" @navigate="view=$event" />
       <Reports v-else-if="view==='reports' && companyId" :key="companyId" :company="companyId" :api="api" />
       <Organization v-else-if="view==='organization' && companyId" :key="companyId" :company="companyId" :api="api" />
@@ -178,7 +180,7 @@ onMounted(safe(async()=>{
           <p v-if="!files.length">Nenhum AFD nesta seleção.</p><ul v-else><li v-for="f in files" :key="f.id+f.origin"><a :href="'/api/v1'+root()+'/afd/'+f.id">{{f.origin==="upload"?"Original enviado":"Texto do conector"}}: {{f.filename}} · {{f.sha256.slice(0,12)}}</a></li></ul>
         </section>
         <RepBridge v-else-if="view==='bridge' && wholeCompany" :key="companyId+'-'+deviceId" :api="api" :device="deviceId" :company="companyId" :name="selected?.name"/>
-        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="selected?.receiver_enabled && selected?.paired && canReceive" class="primary" @click="collect">Solicitar coleta ao Conector</button><p>O Conector local envia marcações por HTTPS. Não é necessária nenhuma porta de entrada na rede do estabelecimento.</p><p v-if="selected">Recepção deste estabelecimento: {{selected.receiver_enabled?'habilitada':'não habilitada'}}.</p>
+        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="(selected?.receiver_enabled || selected?.company_bridge_enabled) && selected?.paired && canReceive" class="primary" @click="collect">Solicitar coleta ao Conector</button><p>O Conector local envia marcações por HTTPS. Não é necessária nenhuma porta de entrada na rede do estabelecimento.</p><p v-if="selected">Recepção automática: {{selected.company_bridge_enabled?'Bridge da empresa habilitado':selected.receiver_enabled?'receptor do estabelecimento habilitado':'não habilitada'}}.</p>
           <p v-if="inbox.last_status">Último estado informado pelo Conector: {{inbox.last_status.state}} · {{inbox.last_status.received_at}} UTC. Não é teste de conexão em tempo real.</p><p v-else>Nenhum estado informado pelo Conector.</p>
           <h3>Últimas entregas aceitas</h3><ul v-if="inbox.deliveries.length"><li v-for="r in inbox.deliveries" :key="r.delivery_id"><a :href="'/api/v1'+root()+'/afd/'+r.afd_id">AFD recebido</a> · {{r.accepted_at}} UTC · SHA-256 {{r.sha256.slice(0,12)}}</li></ul><p v-else>Nenhuma entrega automática aceita para este equipamento.</p>
           <h3>Solicitações e histórico</h3><p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.notice" class="job-notice"> · Aviso: {{j.notice}}</span> <span v-if="j.error">· {{j.error}}</span></li></ul>

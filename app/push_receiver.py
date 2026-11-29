@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import sqlite3
+from functools import partial
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -82,7 +83,7 @@ def _bearer(request):
     return found.group(1)
 
 
-def _establishment(db,token):
+def _establishment(db,token,rep_uid=None):
     from .establishments import resolve_receiver_token
     establishment_id = resolve_receiver_token(db,token)
     if establishment_id is None:
@@ -151,7 +152,7 @@ def _rep(db,establishment_id,rep_uid):
     return row
 
 
-def _ingest(config,token,raw):
+def _ingest(config,token,raw,resolve=_establishment,*,company_scope=False):
     data,content = _decode(raw)
     delivery,rep_uid = str(data.delivery_id),str(data.rep_id)
     try:
@@ -160,7 +161,13 @@ def _ingest(config,token,raw):
             db.execute("BEGIN IMMEDIATE")
             # Coupled to the write so a token revoked while the body is in
             # flight cannot be used to accept a new delivery.
-            eid = _establishment(db,token)
+            eid=resolve(db,token,rep_uid)
+            if company_scope:
+                d=_rep(db,eid,rep_uid)
+                bound=db.execute("""SELECT establishment_id FROM company_bridge_delivery WHERE company_id=? AND delivery_id=?""",
+                    (d["company_id"],delivery)).fetchone()
+                if bound is not None and bound["establishment_id"]!=eid:
+                    raise HTTPException(409,"Identificador da entrega já usado para dados diferentes.")
             previous = db.execute("""SELECT device_id,rep_uid,filename,sha256 FROM connector_push_delivery
                    WHERE establishment_id=? AND delivery_id=?""",(eid,delivery)).fetchone()
             if previous and (previous["rep_uid"],previous["filename"],previous["sha256"])!=(rep_uid,data.filename,data.sha256):
@@ -176,6 +183,8 @@ def _ingest(config,token,raw):
                     device_id,rep_uid,filename,sha256,afd_id) VALUES(?,?,?,?,?,?,?,?)""",
                            (eid,device["company_id"],delivery,device["id"],rep_uid,data.filename,data.sha256,result["afd_id"]))
                 status,code = "accepted",201
+            if company_scope:
+                db.execute("INSERT OR IGNORE INTO company_bridge_delivery VALUES(?,?,?)",(device["company_id"],delivery,eid))
         # Acknowledge only after the connection context committed:
         # receipt, content, NSR/checkpoint and provenance are all-or-nothing.
         return JSONResponse({"delivery_id":delivery,"sha256":data.sha256,"status":status},status_code=code)
@@ -191,7 +200,7 @@ def _ingest(config,token,raw):
                             headers={"Retry-After":"2"}) from None
 
 
-def _report_status(config,token,raw):
+def _report_status(config,token,raw,resolve=_establishment):
     try:
         data = ConnectorStatus.model_validate(json.loads(raw.decode("utf-8"),object_pairs_hook=_pairs))
     except (ValueError,UnicodeError,RecursionError):
@@ -200,7 +209,7 @@ def _report_status(config,token,raw):
     try:
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
-            eid = _establishment(db,token)
+            eid=resolve(db,token,rep_uid)
             device = _rep(db,eid,rep_uid)
             row = db.execute("""INSERT INTO connector_push_status(establishment_id,device_id,rep_uid,state)
                 VALUES(?,?,?,?) ON CONFLICT(establishment_id,device_id) DO UPDATE SET
@@ -214,23 +223,28 @@ def _report_status(config,token,raw):
                             headers={"Retry-After":"2"}) from None
 
 
-def push_router(config):
-    api = APIRouter(prefix=PREFIX)
+def push_router(config,*,prefix=PREFIX,known=_known_token,resolve=_establishment,company_scope=False):
+    from .company_bridge import v3_post
+    api=APIRouter(prefix=prefix)
 
     @api.post("/afd")
     async def receive(request:Request):
         token = _bearer(request)
         # Reject unauthorized requests before allocating the allowed JSON body.
-        await run_in_threadpool(_known_token,config,token)
+        await run_in_threadpool(known,config,token)
+        if company_scope:
+            v3_post(request)
         raw = await _payload(request)
-        return await run_in_threadpool(_ingest,config,token,raw)
+        return await run_in_threadpool(partial(_ingest,company_scope=company_scope),config,token,raw,resolve)
 
     @api.post("/status")
     async def report_status(request:Request):
         token = _bearer(request)
-        await run_in_threadpool(_known_token,config,token)
+        await run_in_threadpool(known,config,token)
+        if company_scope:
+            v3_post(request)
         raw = await _payload(request,STATUS_BODY_LIMIT)
-        return await run_in_threadpool(_report_status,config,token,raw)
+        return await run_in_threadpool(_report_status,config,token,raw,resolve)
 
     @api.get("/state")
     def state(request:Request):
@@ -244,7 +258,7 @@ def push_router(config):
             raise HTTPException(422,"Informe apenas o UUID do REP.") from None
         with connect(config.database) as db:
             db.execute("BEGIN")
-            eid = _establishment(db,token)
+            eid=resolve(db,token,str(rep_id))
             d = _rep(db,eid,str(rep_id))
             return {"rep_id":str(rep_id),"state":{"last_nsr":d["last_nsr"],"next_nsr":d["last_nsr"]+1}}
 

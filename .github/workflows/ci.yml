@@ -1,7 +1,7 @@
 name: CI da PR
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, feat/ponto-web-fastapi]
 permissions:
   contents: read
 concurrency:
@@ -18,7 +18,10 @@ jobs:
       HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
     steps:
       - run: |
-          if [[ "$BASE" == main ]]; then
+          if [[ "$BASE" == feat/ponto-web-fastapi ]]; then
+            [[ "$HEAD" == feat/ponto-bridge-empresa && "$HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] ||
+              { echo "A base intermediária valida apenas o Bridge v3 deste repositório."; exit 2; }
+          elif [[ "$BASE" == main ]]; then
             [[ "$HEAD" == develop && "$HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] ||
               { echo "A publicação estável exige PR da develop deste repositório."; exit 2; }
           fi
