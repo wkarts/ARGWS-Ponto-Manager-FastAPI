@@ -54,14 +54,14 @@ Depois do primeiro acesso, abra o endereço normal do sistema e entre com usuár
 | Coleta e importação | Upload, recuperação do original recebido, listagem, recepção HTTPS idempotente por estabelecimento, ingestão incremental, marcas e revisão auditável. |
 | Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. O registro original não é reescrito. |
 | Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso. Turno com virada D/D+1 e plantões 12×36 diurnos/noturnos por data de referência são opt-in, com fuso e janela de atribuição explícitos; veja os limites em [Jornadas](docs/JORNADAS.md). |
-| Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. |
+| Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. Há [prévia e fechamento atômico por seleção](docs/RELATORIOS.md#fechamento-por-seleção). |
 | Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, saldo anterior e acumulado, conciliação automática, ajuste, compensação parcial/total e estorno vinculados. Sem integração à folha nem fechamento operacional do banco. |
 | Exportação de cadastros REP | TXT da empresa e dos colaboradores em cinco perfis verificados contra o gerador desktop: [guia](docs/EXPORTACAO-REP.md). Não equivale a AFDT/AEJ nem a homologação no equipamento. |
 | Pendências de paridade | Adicionais noturnos, efeitos de convenção ou feriados em plantões 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos complexos/cumulativos, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, diretório externo/SSO e MFA, administração centralizada de sessões, gestão administrativa completa, integrações genéricas e transposição do histórico além dos subconjuntos supervisionados. Não use jornada fixa para simular essas regras. |
 | Implantação | Testes sintéticos; equipamento real, autorização de produção e desempenho de alto volume ainda não verificados. |
 
 Use homologação separada, sem reconfigurar o coletor que opera um REP em produção.
-Para reverter a homologação, pare o serviço novo e desabilite o destino novo no Conector local. Só reative o responsável anterior pela coleta depois de conferir os checkpoints; retenha o SQLite e os AFDs para
+Para [backup e restauração](docs/BACKUP-RESTAURACAO.md), use uma cópia SQLite consistente e recupere em volume separado. Para reverter a homologação, pare o serviço novo e desabilite o destino novo no Conector local. Só reative o responsável anterior pela coleta depois de conferir os checkpoints; retenha o SQLite e os AFDs para
 auditoria. Não apagar o volume.
 
 ## Validação
@@ -101,7 +101,7 @@ Cadastros organizacionais, vigência dos vínculos e prioridade de feriados: [Or
 Tratamento individual/em lote e relatórios: [Marcações manuais](docs/TRATAMENTO-MARCACOES.md) · [Central de relatórios](docs/RELATORIOS.md).
 
 
-O [painel de operação](docs/PAINEL-OPERACAO.md) mostra marcações, recebimentos e fila por empresa. A [justificativa de um único dia](docs/ABONOS.md) distingue minutos efetivamente trabalhados daqueles abonados. Em cópias **offline**, há [prévia de cadastro com mapeamento explícito](docs/MIGRACAO-CADASTRO.md) e uma [conciliação de histórico por competência](docs/MIGRACAO-HISTORICO.md). Com recibo separado, a segunda pode gravar somente batidas manuais inequívocas; não recria AFD, decisões, saldos ou fechamentos de origem.
+O [painel de operação](docs/PAINEL-OPERACAO.md) mostra marcações, recebimentos e fila por empresa. A [justificativa de um único dia](docs/ABONOS.md) distingue minutos efetivamente trabalhados daqueles abonados. Em cópias **offline**, há [prévia de cadastro com mapeamento explícito](docs/MIGRACAO-CADASTRO.md) e uma [conciliação de histórico por competência](docs/MIGRACAO-HISTORICO.md). Com recibo separado, a segunda pode gravar somente batidas manuais inequívocas; não recria AFD, decisões, saldos ou fechamentos de origem. O [calendário offline](docs/MIGRACAO-CALENDARIO.md) concilia e pode transferir feriados simples de uma empresa e férias concluídas, sem transpor políticas especiais.
 
 
 [Matriz e filiais](docs/ESTABELECIMENTOS.md): o token de recepção é independente por unidade. Um operador autorizado pode **solicitar** uma coleta; a solicitação fica na fila e só chega ao Conector quando ele mesmo faz a consulta HTTPS de saída. Nenhum serviço da nuvem abre conexão na LAN. Veja o contrato dos comandos em [ponte de coleta](docs/COMANDOS-CONECTOR.md).

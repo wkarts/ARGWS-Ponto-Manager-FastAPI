@@ -52,8 +52,7 @@ jobs:
         run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
       - name: Build, ida e volta OCI e prova HTTP
         run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
-      - name: Instalar a imagem sem fonte, concluir o setup e validar reinício persistente
-        if: inputs.handoff == false
+      - name: Instalar a imagem em stack efêmera, provar HTTPS e reinício persistente
         run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
       - name: Guardar os mesmos bytes, somente para release desta execução
         if: inputs.handoff

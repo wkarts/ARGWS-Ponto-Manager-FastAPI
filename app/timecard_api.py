@@ -184,6 +184,8 @@ def router(config, actor, _authorize=None):
     manual_api.mount(api,config,actor,scope,person)
     from . import rep_export_api
     rep_export_api.mount(api,config,actor,scope,person)
+    from . import close_batch
+    close_batch.mount(api,config,actor,scope)
     from . import reports
     reports.mount(api,config,actor,scope,person)
     from . import allowances
