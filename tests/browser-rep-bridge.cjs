@@ -15,11 +15,13 @@ module.exports=async function bridgeSmoke(page){
   const D=(await admin("/devices",{company_id:C,establishment_id:E.id,name:"REP B de bancada",timezone:"America/Bahia",connector_uuid:key},201)).id;
   await admin("/establishments/"+E.id+"/receiver/token",{});
   await page.reload();
-  await page.getByLabel("Empresa",{exact:true}).selectOption(String(C));
+  const company=page.locator("header.topbar select").first();
+  await company.locator("option").filter({hasText:name}).waitFor({state:"attached"});
+  await company.selectOption(String(C));
   await page.getByRole("button",{name:"Operações do REP",exact:true}).click();
   const section=page.getByRole("region",{name:"Operações do REP"});
   await section.getByRole("heading",{name:"Operações do REP"}).waitFor();
-  await section.getByLabel("Operação",{exact:true}).selectOption("synchronize_clock");
+  await section.getByRole("combobox",{name:/^Operação/}).selectOption("synchronize_clock");
   const submit=section.getByRole("button",{name:"Registrar operação"});
   assert(await submit.isDisabled());
   await section.getByRole("textbox",{name:"Confirmação exata"}).fill("CONFIRMAR "+D+" synchronize_clock -");
