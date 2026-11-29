@@ -114,3 +114,65 @@ def test_bridge_shared_commands_and_typed_operations(setup):
     result={"rep_id":UNIT,"lease_token":leased["lease_token"],"status":"ok","result":{"online":True}}
     assert send(c,f"/rep/commands/{leased['command_id']}/complete",t,result).status_code==200
     assert request(c,"GET",f"/devices/3/rep-bridge/commands/{leased['command_id']}").json()["result"]=={"online":True}
+
+
+def test_local_identity_is_inventory_authority_not_a_second_bridge_pairing(setup):
+    cfg,c=setup; fid=fixtures(cfg)
+    token=admin(c,1,"/token").json()["token"]
+    foreign_token=admin(c,2,"/token").json()["token"]
+    def catalog(t):
+        return {r["id"]:r for r in send(c,"/reps",t).json()["reps"]}
+    # Legacy wire IDs need not be the local inventory UUID.
+    assert all("connector_device_id" not in row for row in catalog(token).values())
+    wire,local,new,external=[str(uuid4()) for _ in range(4)]
+    inventory={"company_id":1,"establishment_id":fid,"name":"Novo da filial",
+               "connector_uuid":wire,"connector_device_id":local}
+    create=lambda data,role="write":request(c,"POST","/admin/devices",role,json=data)
+    assert create(inventory,"view").status_code==404
+    assert create({**inventory,"company_id":2}).status_code==404
+    assert c.post("/api/v1/admin/devices",headers={"Authorization":"Bearer "+token},json=inventory).status_code==401
+    assert create(inventory).status_code==201
+    assert create({**inventory,"name":"Cópia","connector_uuid":str(uuid4())}).status_code==409
+    assert create({**inventory,"name":"Inválido","connector_device_id":"Não é um UUID"}).status_code==422
+    def status(t,r):
+        return send(c,"/status",t,{"rep_id":r,"state":"online"}).status_code
+    after=catalog(token)
+    assert after[wire]["connector_device_id"]==local and after[wire]["establishment_id"]==str(fid)
+    assert status(token,wire)==200 and status(token,local)==403
+    assert wire not in catalog(foreign_token) and status(foreign_token,wire)==403
+    normalized={"company_id":1,"establishment_id":fid,"name":"Novo normal","connector_device_id":new}
+    assert create(normalized).status_code==201
+    assert catalog(token)[new]["connector_device_id"]==new
+    with connect(cfg.database) as db:
+        other_site=db.execute("SELECT id FROM establishment WHERE company_id=2").fetchone()[0]
+        assert not db.execute("SELECT id FROM device WHERE name='Cópia'").fetchone()
+    assert create({**normalized,"company_id":2,"establishment_id":other_site,"connector_device_id":external}).status_code==201
+    assert external not in catalog(token) and catalog(foreign_token)[external]["connector_device_id"]==external
+    # Local inventory records with no UUID remain manual/import-only. Preexisting
+    # confirmed mappings and the same token continue working without backfill.
+    initialize(cfg.database)
+    assert "connector_device_id" not in catalog(token)[UUID] and status(token,UUID)==200
+    assert send(c,"/reps",token).status_code==200 and catalog(token)[new]["connector_device_id"]==new
+
+
+def test_existing_inventory_can_be_attested_without_repairing_or_replacing_history(setup):
+    cfg,c=setup; fid=fixtures(cfg)
+    t=admin(c,1,"/token").json()["token"]; other=admin(c,2,"/token").json()["token"]
+    local=str(uuid4())
+    source={"company_id":1,"establishment_id":fid,"connector_device_id":local}
+    update=lambda did,data,role="write":request(c,"PUT",f"/admin/devices/{did}/connector-identity",role,json=data)
+    assert update(3,source,"view").status_code==404
+    assert update(3,{**source,"company_id":2}).status_code==404
+    with connect(cfg.database) as db:
+        matrix=db.execute("SELECT id FROM establishment WHERE company_id=1 AND is_headquarters=1").fetchone()[0]
+    assert update(3,{**source,"establishment_id":matrix}).status_code==404
+    assert update(3,source).status_code==200
+    assert update(3,source).status_code==200
+    assert update(3,{**source,"connector_device_id":str(uuid4())}).status_code==409
+    assert update(4,{**source,"establishment_id":matrix}).status_code==409
+    by_id={r["id"]:r for r in send(c,"/reps",t).json()["reps"]}
+    assert by_id[UNIT]["connector_device_id"]==local and local not in by_id
+    assert local not in str(send(c,"/reps",other).json())
+    with connect(cfg.database) as db:
+        assert db.execute("SELECT connector_uuid FROM device WHERE id=4").fetchone()[0] is None
+        assert db.execute("SELECT count(*) FROM configuration_audit WHERE action='device.inventory_identity'").fetchone()[0]==1

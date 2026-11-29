@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS company_bridge_receiver (
  company_id INTEGER PRIMARY KEY REFERENCES company_bridge_identity(company_id),
  token_hash BLOB NOT NULL UNIQUE CHECK(typeof(token_hash)='blob' AND length(token_hash)=32),
  issued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+-- Only an authoritative device inventory registration writes this row. Old
+-- connector_uuid values can be receiver-side IDs; never backfill by equality.
+CREATE TABLE IF NOT EXISTS connector_device_identity (
+ device_id INTEGER PRIMARY KEY REFERENCES device(id) ON DELETE CASCADE,
+ local_uuid TEXT NOT NULL UNIQUE CHECK(length(local_uuid)=36));
 CREATE TABLE IF NOT EXISTS company_bridge_delivery (
  company_id INTEGER NOT NULL REFERENCES company(id), delivery_id TEXT NOT NULL, establishment_id INTEGER NOT NULL,
  PRIMARY KEY(company_id,delivery_id),
@@ -99,12 +104,13 @@ def routers(config,actor):
                 cursor=str(UUID(values[0])) if values else ""
             except ValueError:
                 raise HTTPException(422,"Cursor inválido.") from None
-            rows=db.execute("""SELECT d.connector_uuid AS id,d.name,e.id AS establishment_id,e.name AS establishment_name
+            rows=db.execute("""SELECT d.connector_uuid AS id,d.name,e.id AS establishment_id,e.name AS establishment_name, i.local_uuid AS connector_device_id
                 FROM device d JOIN establishment e ON e.id=d.establishment_id AND e.company_id=d.company_id
+                LEFT JOIN connector_device_identity i ON i.device_id=d.id
                 WHERE d.company_id=? AND d.connector_uuid>? ORDER BY d.connector_uuid LIMIT ?""",
                 (cid,cursor,PAGE_SIZE+1)).fetchall()
             return {"company_id":db.execute("SELECT uid FROM company_bridge_identity WHERE company_id=?",(cid,)).fetchone()[0],
-                "reps":[dict(row,establishment_id=str(row["establishment_id"])) for row in rows[:PAGE_SIZE]],
+                "reps":[{**{k:row[k] for k in row.keys() if row[k] is not None},"establishment_id":str(row["establishment_id"])} for row in rows[:PAGE_SIZE]],
                 "next_cursor":rows[PAGE_SIZE-1]["id"] if len(rows)>PAGE_SIZE else None}
 
     @admin.get("")
