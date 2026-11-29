@@ -19,8 +19,14 @@ module.exports=async function allowanceSmoke(page){
   await region.getByLabel("Data do abono").fill("2026-11-23");
   await region.getByLabel("Minutos autorizados").fill("90");
   await region.getByLabel("Justificativa do abono").fill("Parcial sintético");
+  const proof=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=","base64");
+  await region.getByLabel("Comprovante opcional").setInputFiles({name:"comprovante-teste.png",mimeType:"image/png",buffer:proof});
   await region.getByRole("button",{name:"Registrar abono"}).click();
   await region.getByText("Abono registrado.",{exact:true}).waitFor();
+  const href=await region.getByRole("link",{name:"Baixar comprovante: comprovante-teste.png"}).getAttribute("href");
+  const download=await page.request.get(new URL(href,page.url()).href);
+  assert.equal(download.status(),200);
+  assert.deepEqual(await download.body(),proof);
   await page.getByRole("button",{name:"Cartão",exact:true}).click();
   const applied=page.getByText("· Abono aplicado: 1:30",{exact:true});
   await applied.waitFor();
@@ -34,4 +40,5 @@ module.exports=async function allowanceSmoke(page){
   await region.getByLabel("Justificativa da anulação").fill("Estorno de teste");
   await region.getByRole("button",{name:"Confirmar anulação"}).click();
   await region.getByText("Anulado: Estorno de teste",{exact:false}).waitFor();
+  await region.getByRole("link",{name:"Baixar comprovante: comprovante-teste.png"}).waitFor();
 };

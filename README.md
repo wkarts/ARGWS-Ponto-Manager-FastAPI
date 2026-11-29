@@ -19,6 +19,10 @@ Use Python 3.12 em ambiente virtual, `python -m pip install -r requirements.txt`
 
 O Conector instalado na rede do estabelecimento coleta o REP local e **inicia** a conexão HTTPS ao endereço público do Gestor. O navegador e o servidor web não discam, varrem ou escrevem na LAN do cliente. Não abra portas para dentro do estabelecimento. Em **Configuração**, gere um token específico para a matriz ou para cada filial e copie-o para o **Conector local**. O servidor guarda somente o hash; não existe URL ou chave global no ambiente e filiais não herdam tokens. O upload manual continua independente.
 
+### Entrada pelo navegador
+
+Depois do primeiro acesso, abra o endereço normal do sistema e entre com usuário e senha. A sessão pode ser encerrada em **Sair**. APIs antigas com credenciais Basic e APIs do Conector com Bearer não usam essa sessão. Consulte [Sessões no navegador](docs/SESSOES-WEB.md) para HTTPS, prazo e revogação.
+
 ## Contratos e segurança dos dados
 
 - AFD manual ingressa como bytes, tamanho limitado a 8 MiB. O SHA-256 e o
@@ -46,14 +50,14 @@ O Conector instalado na rede do estabelecimento coleta o REP local e **inicia** 
 
 | Área | Neste incremento |
 | --- | --- |
-| Administração e permissões | Instalação segura no navegador e administração de empresas, operadores, vínculos e equipamentos pela interface. Sem paridade completa de SSO e gestão de sessões. |
+| Administração e permissões | Instalação, login e saída no navegador, sessões revogadas ao trocar senha; empresas, operadores, vínculos e equipamentos pela interface. API Basic e Conector Bearer permanecem compatíveis. Não integra SSO/MFA nem gestão central de sessões por administrador. |
 | Coleta e importação | Upload, recuperação do original recebido, listagem, recepção HTTPS idempotente por estabelecimento, ingestão incremental, marcas e revisão auditável. |
 | Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. O registro original não é reescrito. |
 | Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso. Turno com virada D/D+1 e plantões 12×36 diurnos/noturnos por data de referência são opt-in, com fuso e janela de atribuição explícitos; veja os limites em [Jornadas](docs/JORNADAS.md). |
 | Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. |
 | Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, saldo anterior e acumulado, conciliação automática, ajuste, compensação parcial/total e estorno vinculados. Sem integração à folha nem fechamento operacional do banco. |
 | Exportação de cadastros REP | TXT da empresa e dos colaboradores em cinco perfis verificados contra o gerador desktop: [guia](docs/EXPORTACAO-REP.md). Não equivale a AFDT/AEJ nem a homologação no equipamento. |
-| Pendências de paridade | Adicionais noturnos, efeitos de convenção ou feriados em plantões 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos complexos/cumulativos, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, sessão/SSO, gestão administrativa completa, integrações genéricas e transposição do histórico além dos subconjuntos supervisionados. Não use jornada fixa para simular essas regras. |
+| Pendências de paridade | Adicionais noturnos, efeitos de convenção ou feriados em plantões 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos complexos/cumulativos, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, diretório externo/SSO e MFA, administração centralizada de sessões, gestão administrativa completa, integrações genéricas e transposição do histórico além dos subconjuntos supervisionados. Não use jornada fixa para simular essas regras. |
 | Implantação | Testes sintéticos; equipamento real, autorização de produção e desempenho de alto volume ainda não verificados. |
 
 Use homologação separada, sem reconfigurar o coletor que opera um REP em produção.

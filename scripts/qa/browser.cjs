@@ -4,7 +4,10 @@ const assert = require("node:assert/strict");
  const binary=process.env.CHROMIUM_ADAPTER ? (await import(process.env.CHROMIUM_ADAPTER)).default : null;
  const browser=await chromium.launch({headless:true,...(binary ? {executablePath:await binary.executablePath(),args:binary.args} : {})});
  try {
-  const ctx=await browser.newContext({httpCredentials:{username:"tester",password:"teste-ficticio12345"}, viewport:{width:1280,height:800}});
+  const target=new URL(process.env.PONTO_SMOKE_URL);
+  assert(["127.0.0.1","localhost","[::1]"].includes(target.hostname),"Use somente a bancada local descartável");
+  const auth="Basic "+Buffer.from("tester:teste-ficticio12345").toString("base64");
+  const ctx=await browser.newContext({extraHTTPHeaders:{Authorization:auth},viewport:{width:1280,height:800}});
   const page=await ctx.newPage();
   await page.goto(process.env.PONTO_SMOKE_URL);
   await page.getByRole("heading",{name:"Marcações e coletas"}).waitFor();
@@ -102,6 +105,8 @@ const assert = require("node:assert/strict");
   await require("../../tests/browser-dashboard.cjs")(page);
   await require("../../tests/browser-allowances.cjs")(page);
   await require("../../tests/browser-establishments.cjs")(page);
+  await ctx.close(); // Isolar o browser de sessão das credenciais API explícitas.
+  await require("../../tests/browser-session.cjs")(browser,target.origin);
   console.log("Chromium: login, envio/reenvio, revisão, guias, menu, mobile, cadastro, jornada, competência, fechamento imutável, CSV, banco de horas e ajuste manual aprovados");
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

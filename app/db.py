@@ -74,6 +74,8 @@ def initialize(path: Path):
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
+        from .web_session import SCHEMA as WEB_SESSION_SCHEMA
+        db.executescript(WEB_SESSION_SCHEMA)
         from .timecard import TIME_SCHEMA
         db.executescript(TIME_SCHEMA)
         from .allowances import SCHEMA as ALLOWANCE_SCHEMA

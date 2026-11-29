@@ -9,6 +9,7 @@ import { computed, onMounted, ref } from "vue";
 const companies=ref([]),devices=ref([]),marks=ref([]),files=ref([]),jobs=ref([]);
 const companyId=ref(""), deviceId=ref(""), day=ref(""), status=ref(""), view=ref("marks"), next=ref(null), file=ref(null), compact=ref(false), review=ref(null), reason=ref("");
 const inbox=ref({last_status:null,deliveries:[]});
+const login=ref({kind:null,csrf_token:null}), signingOut=ref(false);
 const administrator=ref(false), establishments=ref([]), establishmentId=ref(""), wholeCompany=computed(()=>companies.value.find(c=>c.id===companyId.value)?.whole_company===true);
 const wholeViews=["cards","dashboard","organization","reports","rep"];
 
@@ -17,12 +18,27 @@ const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",runni
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
 const canWrite=computed(()=>selected.value?.can_write===true);
-async function api(path, options) {
-  const response=await fetch("/api/v1"+path,options);
+async function api(path, options={}, format="json") {
+  const headers=new Headers(options.headers);
+  const method=(options.method||"GET").toUpperCase();
+  if(login.value.kind==="session"&&!["GET","HEAD","OPTIONS"].includes(method)){
+    headers.set("X-CSRF-Token",login.value.csrf_token);
+  }
+  const response=await fetch("/api/v1"+path,{...options,headers});
+  if(response.status===401){window.location.replace("/login");}
+  if(format==="raw")return response;
   const value=await response.json().catch(()=>null);
   if (!response.ok) throw new Error(typeof value?.detail==="string"?value.detail:"Não foi possível concluir ("+response.status+").");
   return value;
 }
+const logout=safe(async()=>{
+  if(signingOut.value)return;
+  signingOut.value=true;
+  try{
+    await api("/auth/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    window.location.replace("/login");
+  }finally{signingOut.value=false;}
+});
 const root=()=>"/devices/"+deviceId.value;
 function safe(fn) { return async (...args)=>{try {await fn(...args);} catch(error) {status.value=error.message;}}; }
 async function load(cursor=0) {
@@ -101,7 +117,11 @@ const refreshCompanies=safe(async()=>{
   if(!wholeCompany.value&&wholeViews.includes(view.value))view.value="marks";
   await refreshUnits(false);
 });
-onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.value)view.value="admin";});
+onMounted(safe(async()=>{
+  login.value=await api("/auth/session");
+  await refreshCompanies();
+  if(administrator.value&&!companyId.value)view.value="admin";
+}));
 </script>
 
 <template>
@@ -121,6 +141,7 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
       <span class="top-caption">Espaço de trabalho</span>
       <label>Empresa <select v-model="companyId" @change="changeCompany"><option v-if="!companies.length" value="">Sem empresas</option><option v-for="c in companies" :key="c.id" :value="c.id">{{c.name}}</option></select></label>
       <label v-if="companyId">Estabelecimento <select aria-label="Estabelecimento ativo" v-model="establishmentId" @change="changeEstablishment"><option v-if="!establishments.length" value="">Sem acesso operacional</option><option v-for="e in establishments" :key="e.id" :value="e.id">{{e.is_headquarters?"Matriz":"Filial"}} · {{e.name}}</option></select></label>
+      <button v-if="login.kind==='session'" type="button" :disabled="signingOut" @click="logout">Sair</button>
     </header>
     <main>
       <Admin v-if="view==='admin' && administrator" :api="api" @changed="refreshCompanies" />

@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+from base64 import b64decode, b64encode
+from hashlib import sha256
 
 from app import timebank
 from app.db import connect
@@ -115,3 +117,52 @@ def test_overnight_allowance_uses_start_day_not_next_competence(setup,monkeypatc
     row=read(c,p,"2026-10")[31]
     assert row["worked"]==450 and row["balance"]==0 and row["allowance"]["applied_minutes"]==30
     assert not read(c,p)[1]["punches"]
+
+
+PNG_FIXTURE="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII="
+
+
+def test_evidence_is_private_append_only_and_not_in_card(setup):
+    cfg,c=setup;p=fixture(c)
+    proof={"filename":"Comprovante sintético.png","content_b64":PNG_FIXTURE}
+    raw=b64decode(PNG_FIXTURE)
+    saved=create_allowance(c,p,23,evidence=proof)
+    assert saved.status_code==201,saved.text
+    id_=saved.json()["id"]
+    path=f"{p}/allowances/{id_}/evidence"
+    # Another employee of the same company, and a grant to a different company, cannot open this file.
+    other=create(c,"2026-11-23","012345678902")
+    with connect(cfg.database) as db:
+        db.execute("INSERT INTO membership VALUES ('write',2,'operator')")
+    for attempt,role in ((path,"view"),(path.replace(p,other),"write"),(path.replace("/companies/1","/companies/2"),"write")):
+        assert request(c,"GET",attempt,role).status_code==404
+    assert "evidence" not in request(c,"GET",p+"/allowances?month=2026-11","view").json()["allowances"][0]
+    summary=request(c,"GET",p+"/allowances?month=2026-11").json()["allowances"][0]["evidence"]
+    assert summary=={"filename":proof["filename"],"media_type":"image/png","bytes":len(raw),"sha256":sha256(raw).hexdigest()}
+    response=request(c,"GET",path)
+    assert response.status_code==200 and response.content==raw
+    assert response.headers["content-type"]=="application/octet-stream"
+    assert "attachment;" in response.headers["content-disposition"] and "%C3%A9" in response.headers["content-disposition"]
+    assert response.headers["cache-control"]=="no-store" and response.headers["x-content-type-options"]=="nosniff"
+    with connect(cfg.database) as db:
+        assert db.execute("SELECT actor FROM allowance_evidence_access").fetchone()["actor"]=="write"
+        assert db.execute("SELECT count(*) FROM allowance_evidence_access").fetchone()[0]==1
+    assert request(c,"POST",f"{p}/allowances/{id_}/void",json={"reason":"Ajuste de bancada"}).status_code==200
+    assert request(c,"GET",path).content==raw
+    card=request(c,"GET",p+"/card?month=2026-11").json()
+    assert proof["filename"] not in str(card) and PNG_FIXTURE not in str(card)
+    with connect(cfg.database) as db:
+        db.execute("UPDATE allowance_evidence SET content=x'0102' WHERE allowance_id=?",(id_,))
+    assert request(c,"GET",path).status_code==409
+
+
+def test_invalid_evidence_rejects_entire_allowance(setup):
+    cfg,c=setup;p=fixture(c)
+    for name,proof in [("../teste.png",PNG_FIXTURE),("controle\n.png",PNG_FIXTURE),("falso.pdf",PNG_FIXTURE),
+        ("vazio.png",""),("invalido.png","?¿"),("grande.png",b64encode(b"x"*(2*1024*1024+1)).decode())]:
+        r=create_allowance(c,p,23,evidence={"filename":name,"content_b64":proof})
+        assert r.status_code==422,r.text
+        assert proof not in r.text if proof else True
+    with connect(cfg.database) as db:
+        assert db.execute("SELECT count(*) FROM daily_allowance").fetchone()[0]==0
+        assert db.execute("SELECT count(*) FROM allowance_evidence").fetchone()[0]==0

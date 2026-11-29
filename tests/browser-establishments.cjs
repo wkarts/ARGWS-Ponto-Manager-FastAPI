@@ -120,7 +120,7 @@ module.exports = async function checkEstablishments(page) {
   }
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
   const reader=await page.context().browser().newContext({
-    httpCredentials:{username:"branch.reader",password:pass}, viewport:{width:375,height:760}
+    extraHTTPHeaders:{Authorization:"Basic "+Buffer.from("branch.reader:"+pass).toString("base64")}, viewport:{width:375,height:760}
   });
   try{
     const restricted=await reader.newPage();

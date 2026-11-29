@@ -34,7 +34,7 @@ const put=(path,body)=>p.api(base+path,{method:"PUT",headers:{"Content-Type":"ap
 const saveCompany=safe(async()=>{await put("/company",companyForm.value);await load(true);status.value="Cadastro REP da empresa salvo.";});
 const saveEmployee=safe(async()=>{if(!employee.value)return;await put("/employees/"+id.value,employee.value);await load();status.value="Cadastro REP do colaborador salvo.";});
 const download=safe(async kind=>{
- const r=await fetch("/api/v1"+base+"/"+brand.value+"/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(kind==="employees"?{reference_day:reference.value}:{})});
+ const r=await p.api(base+"/"+brand.value+"/"+kind,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(kind==="employees"?{reference_day:reference.value}:{})},"raw");
  if(!r.ok){
    const e=await r.json().catch(()=>null);
    throw new Error(typeof e?.detail==="string"?e.detail:"Não foi possível gerar o TXT ("+r.status+").");

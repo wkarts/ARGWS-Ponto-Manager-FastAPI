@@ -4,14 +4,12 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from . import bootstrap
+from . import bootstrap, web_session
 from .afd import LIMIT, InvalidAfd, persist
-from .auth import DUMMY, check_password
 from .config import Config
 from .db import connect, initialize
 from . import establishments as units
@@ -36,10 +34,8 @@ def create_app(config=None):
         yield
 
     app = FastAPI(title="Ponto Manager Web", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    basic = HTTPBasic(auto_error=False)
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static / "assets", check_dir=False), name="assets")
-    challenge = {"WWW-Authenticate": 'Basic realm="Ponto Manager Web"'}
 
     @app.middleware("http")
     async def protections(request, call):
@@ -62,15 +58,8 @@ def create_app(config=None):
         response.headers.setdefault("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         return response
 
-    def actor(credentials: HTTPBasicCredentials | None = Depends(basic)):
-        if not credentials:
-            raise HTTPException(401, "Autenticação necessária", headers=challenge)
-        with connect(config.database) as db:
-            account = db.execute("SELECT * FROM account WHERE username=?", (credentials.username,)).fetchone()
-        valid = check_password(credentials.password, account["password_hash"] if account else DUMMY)
-        if not (account and valid):
-            raise HTTPException(401, "Credencial inválida", headers=challenge)
-        return account
+    def actor(request: Request):
+        return web_session.account_for_request(config,request)
 
     def authorize(db, user, company_id, write=False):
         role = db.execute("SELECT role FROM membership WHERE username=? AND company_id=?", (user["username"], company_id)).fetchone()
@@ -90,9 +79,16 @@ def create_app(config=None):
     app.include_router(command_router(config))
     app.include_router(units.router(config,actor))
     app.include_router(bootstrap.router(config))
+    app.include_router(web_session.router(config,actor))
 
     @app.get("/", dependencies=[Depends(bootstrap.before_home(config))])
-    def home(user=Depends(actor)):
+    def home(request:Request):
+        try:
+            actor(request)
+        except HTTPException as exc:
+            if exc.status_code==401 and web_session.pref_browser_login(request):
+                return RedirectResponse("/login",status_code=303)
+            raise
         page = static / "index.html"
         if not page.is_file():
             raise HTTPException(503, "Interface não compilada")
