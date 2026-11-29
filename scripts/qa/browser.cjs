@@ -12,11 +12,23 @@ const assert = require("node:assert/strict");
   await page.getByText("Aviso: Nenhuma marcação encontrada no intervalo",{exact:false}).waitFor();
   await page.getByRole("button",{name:"Configuração",exact:true}).click();
   await page.getByLabel("Nome da empresa",{exact:true}).fill("Segunda empresa de bancada");
+  // Hold catalog refresh to prove that an in-progress file choice survives it.
+  let releaseCatalog;
+  const release=new Promise(resolve=>{releaseCatalog=resolve;});
+  await page.route("**/api/v1/companies", async route=>{await release;await route.continue();},{times:1});
+  const pendingCatalog=page.waitForRequest(req=>new URL(req.url()).pathname==="/api/v1/companies");
   await page.getByRole("button",{name:"Cadastrar empresa",exact:true}).click();
+  await pendingCatalog;
   await page.getByText("Configuração salva.",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Arquivos AFD"}).click();
   await page.getByLabel("Arquivo AFD original").setInputFiles({name:"sintetico.txt",mimeType:"text/plain",buffer:Buffer.from("0000000013291120260815012345678901\r\n")});
+  const refreshed=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/companies/1/devices");
+  releaseCatalog();await refreshed;
+  assert.equal(await page.getByLabel("Arquivo AFD original").evaluate(i=>i.files[0]?.name),"sintetico.txt","A atualização administrativa descartou o arquivo escolhido");
+  const imported=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/v1/devices/1/afd");
   await page.getByRole("button",{name:"Importar"}).click();
+  assert.equal((await imported).status(),201,"API de envio não aceitou o arquivo sintético");
+
   await page.getByText("1 novas marcações, 0 repetidas.",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Importar"}).click();
   await page.getByText("0 novas marcações, 1 repetidas.",{exact:true}).waitFor();

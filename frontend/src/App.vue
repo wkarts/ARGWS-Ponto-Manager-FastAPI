@@ -73,7 +73,21 @@ const submitReview=safe(async()=>{
 });
 const refresh=safe(()=>load());
 const loadNext=safe(()=>next.value!==null?load(next.value):undefined);
-const refreshCompanies=safe(async()=>{const result=await api("/companies");administrator.value=result.administrator;companies.value=result.companies;companyId.value=companies.value.find(x=>x.id===companyId.value)?.id??companies.value[0]?.id??"";await changeCompany();});
+const refreshCompanies=safe(async()=>{
+  const result=await api("/companies");
+  administrator.value=result.administrator;companies.value=result.companies;
+  const active=companyId.value, nextCompany=companies.value.find(x=>x.id===active)?.id??companies.value[0]?.id??"";
+  if(nextCompany!==active){companyId.value=nextCompany;await changeCompany();return;}
+  if(!active)return;
+  // An administrative catalog refresh is not a context switch. Preserve any
+  // in-progress AFD selection/review if the same equipment remains available.
+  const rows=await api("/companies/"+active+"/devices");
+  if(companyId.value!==active)return;
+  devices.value=rows;
+  if(!rows.some(row=>row.id===deviceId.value)){
+    deviceId.value=rows[0]?.id??"";await changeDevice();
+  }
+});
 onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.value)view.value="admin";});
 </script>
 
