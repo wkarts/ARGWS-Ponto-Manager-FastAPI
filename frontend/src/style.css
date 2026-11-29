@@ -23,3 +23,6 @@ li{margin:.75rem 0;overflow-wrap:anywhere}a{color:#075b89}
 .workspace,.content,main,.table{min-width:0}
 @media(max-width:720px){.shell,.shell.compact{grid-template-columns:minmax(0,1fr)}}
 .cardtabs{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.75rem 0}.cardtabs button[aria-pressed="true"]{background:#dce9ff;color:#123878}.content fieldset{border:1px solid var(--line);display:flex;gap:.5rem;flex-wrap:wrap}.content fieldset label{flex-direction:row}.content fieldset input{width:auto;min-height:unset}@media print{.sidebar,.topbar,.print-hide,main>p[role="status"]{display:none!important}.shell{display:block}.content,.workspace,main,.table{width:auto;overflow:visible;padding:0;border:0}.table table{min-width:0;font-size:9pt}tr{break-inside:avoid}thead{display:table-header-group}}
+/* Native selects size themselves to the longest option, even when it is not selected. */
+.topbar label{min-width:0;max-width:100%}.topbar label select{min-width:0;max-width:min(28rem,100%);text-overflow:ellipsis}
+@media(max-width:720px){.topbar label{width:100%}.topbar label select{flex:1 1 0;max-width:none;width:0}.scope>label,form>label{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}}

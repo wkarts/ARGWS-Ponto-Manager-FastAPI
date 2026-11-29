@@ -1,17 +1,36 @@
-"""Daytime rules for explicit employee assignments. No default regime inference."""
+"""Rules for explicit employee assignments. No default regime inference."""
 import json
 import sqlite3
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, HTTPException
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from .db import connect
-from .timecard import Input, Schedule, TEXT, minute
+from .timecard import Day, HM, Input, Schedule, TEXT, minute
+from .overnight import points
+
+class NightDay(Input):
+    weekday: int = Field(ge=1, le=7)
+    times: list[HM] = Field(min_length=2, max_length=4)
+    offsets: list[Annotated[int,Field(strict=True,ge=0,le=1)]] = Field(min_length=2, max_length=4)
+
+    @model_validator(mode="after")
+    def chronological(self):
+        p=points(self.times,self.offsets)
+        if (len(self.times) not in (2,4) or len(self.times)!=len(self.offsets) or self.offsets[0]!=0 or
+                sorted(set(p))!=p or p[-1]-p[0]>=1440):
+            raise ValueError("Informe um ou dois pares estritamente em ordem, iniciados em D e com menos de 24h.")
+        return self
+
 
 class AdvancedSchedule(Schedule):
-    mode: Literal["weekly", "monthly_rest", "day_worker"]
+    mode: Literal["weekly", "monthly_rest", "day_worker", "overnight"]
+    days: list[Day | NightDay] = Field(min_length=1, max_length=7)
+    timezone: Annotated[str, StringConstraints(max_length=80)] | None = None
+    margin: int | None = Field(default=None,ge=0,le=180)
     rest_weekday: int | None = Field(default=None, ge=1, le=7)
     rests: int | None = Field(default=None, ge=1, le=4)
     alternate: bool = False
@@ -19,6 +38,24 @@ class AdvancedSchedule(Schedule):
 
     @model_validator(mode="after")
     def coherent(self):
+        if self.mode=="overnight":
+            if (not self.timezone or self.margin is None or any(not isinstance(d,NightDay) for d in self.days)
+                    or not any(d.offsets[-1]==1 for d in self.days)):
+                raise ValueError("Turno com virada requer fuso, margem e indicação D/D+1 em todos os horários.")
+            try:
+                ZoneInfo(self.timezone)
+            except (ZoneInfoNotFoundError,ValueError):
+                raise ValueError("Fuso IANA inválido") from None
+            # Adjacent rules from different vigências are checked on actual dates at reconciliation.
+            p={d.weekday:points(d.times,d.offsets) for d in self.days}
+            days=sorted(p)
+            for i,current in enumerate(days):
+                nxt=days[(i+1)%len(days)]
+                distance=(nxt-current)%7 or 7
+                if p[current][-1]+self.margin >= distance*1440+p[nxt][0]-self.margin:
+                    raise ValueError("Janelas de registro dos turnos se sobrepõem; diminua a margem ou ajuste a grade.")
+        elif self.timezone is not None or self.margin is not None or any(isinstance(d,NightDay) for d in self.days):
+            raise ValueError("Fuso, margem e indicação D/D+1 são exclusivos do modo com virada.")
         if self.mode == "monthly_rest":
             if self.rest_weekday not in {d.weekday for d in self.days} or self.rests is None:
                 raise ValueError("Selecione um dia previsto e a quantidade de folgas mensais.")
@@ -76,7 +113,7 @@ def mount(api, config, actor, scope, person):
                                               data.tolerance_in,data.tolerance_out,user["username"])).lastrowid
             except sqlite3.IntegrityError:
                 raise HTTPException(409,"Já existe jornada com essa vigência")
-            params = data.model_dump(include={"rest_weekday","rests","alternate","weekly_limit"},exclude_none=True)
+            params = data.model_dump(include={"rest_weekday","rests","alternate","weekly_limit","timezone","margin"},exclude_none=True)
             db.execute("INSERT INTO schedule_extension VALUES (?,?,?)",(key,data.mode,json.dumps(params)))
             return {"id":key}
 

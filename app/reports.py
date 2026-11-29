@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException, Query, Response
 
 from .db import connect
-from .timecard import MONTH, card
+from .timecard import MONTH, card, display_punch
 
 Kind = Literal["hours", "issues", "closings"]
 Format = Literal["json", "csv"]
@@ -62,7 +62,7 @@ def _item(company, employee_id, state, sha, closing=None, detail=False, only_iss
               "totals": {f: state["totals"][f] for f in FIELDS}, "issue_count": len(state["issues"]),
               "snapshot_company": state["company"] if closing else company["name"]}
     if detail:
-        result["days"] = [{"day": d["day"], "label": d["label"], "punches": [p["time"] for p in d["punches"]],
+        result["days"] = [{"day": d["day"], "label": d["label"], "punches": [display_punch(p) for p in d["punches"]],
                            "issues": d["issues"], "totals": {f:d[f] for f in FIELDS}}
                           for d in state["days"] if not only_issues or d["issues"]]
     return result

@@ -1,13 +1,14 @@
 <script setup>
 import Admin from "./Admin.vue";
 import Timecards from "./Timecards.vue";
+import RepExport from "./RepExport.vue";
 import Reports from "./Reports.vue";
 import Organization from "./Organization.vue";
 import { computed, onMounted, ref } from "vue";
 const companies=ref([]),devices=ref([]),marks=ref([]),files=ref([]),jobs=ref([]);
 const companyId=ref(""), deviceId=ref(""), day=ref(""), status=ref(""), view=ref("marks"), next=ref(null), file=ref(null), compact=ref(false), review=ref(null), reason=ref("");
 const administrator=ref(false);
-const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",cards:"Cartão de ponto",...(companyId.value?{organization:"Organização",reports:"Relatórios"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
+const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",cards:"Cartão de ponto",...(companyId.value?{organization:"Organização",reports:"Relatórios",rep:"Exportação para REP"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
 const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",running:"Em execução",done:"Concluída",failed:"Falhou"};
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
@@ -98,7 +99,7 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
     <button class="toggle" :aria-expanded="!compact" :aria-label="compact?'Expandir navegação':'Recolher navegação'" @click="compact=!compact">{{ compact ? "›" : "‹" }}</button>
     <nav aria-label="Áreas de consulta"><span class="caption">OPERAÇÃO</span>
       <button v-for="(label,key) in sections" :key="key" class="nav-link" :class="{active:view===key}" :aria-current="view===key?'page':undefined" :aria-label="label" :title="label" @click="view=key">
-        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",organization:"◎",reports:"▧",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
+        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",organization:"◎",reports:"▧",rep:"⇩",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
       </button>
     </nav>
     <div class="aside-footer">Ponto Manager Web <span>Piloto FastAPI</span></div>
@@ -112,6 +113,7 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
       <Admin v-if="view==='admin' && administrator" :api="api" @changed="refreshCompanies" />
       <Reports v-else-if="view==='reports' && companyId" :key="companyId" :company="companyId" :api="api" />
       <Organization v-else-if="view==='organization' && companyId" :key="companyId" :company="companyId" :api="api" />
+      <RepExport v-else-if="view==='rep' && companyId" :key="companyId" :company="companyId" :api="api" />
       <Timecards v-else-if="view==='cards' && companyId" :key="companyId" :company="companyId" :api="api" />
       <template v-else><span class="eyebrow">OPERAÇÃO · AFD</span><h1>Marcações e coletas</h1>
       <p>Importe, consulte e revise marcações por empresa e equipamento.</p>

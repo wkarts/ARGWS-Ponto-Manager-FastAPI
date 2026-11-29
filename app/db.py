@@ -76,6 +76,8 @@ def initialize(path: Path):
         db.executescript(SCHEMA)
         from .timecard import TIME_SCHEMA
         db.executescript(TIME_SCHEMA)
+        from .rep_export import REP_SCHEMA
+        db.executescript(REP_SCHEMA)
         from .organization import SCHEMA as ORG_SCHEMA
         db.executescript(ORG_SCHEMA)
         from .manual import MANUAL_SCHEMA

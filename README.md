@@ -56,11 +56,12 @@ Não coloque chaves do REP, do Conector ou AFDs reais no repositório.
 | --- | --- |
 | Administração e permissões | Instalação segura no navegador e administração de empresas, operadores, vínculos e equipamentos pela interface. Sem paridade completa de SSO e gestão de sessões. |
 | Coleta e importação | Upload, recuperação do original recebido, listagem, worker com agendamento e fila, ingestão incremental, marcas e revisão auditável. |
-| Tratamento | Considerar/desconsiderar NSR com justificativa. O registro original não é reescrito. |
-| Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso; veja os limites em [Jornadas](docs/JORNADAS.md). |
+| Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. O registro original não é reescrito. |
+| Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso. Turno com virada D/D+1 é opt-in, com fuso e janela de atribuição explícitos; veja os limites em [Jornadas](docs/JORNADAS.md). |
 | Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. |
-| Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, conciliação automática e ajuste manual com justificativa. Sem integração à folha nem fechamento operacional do banco. |
-| Ainda fora do escopo | Jornadas noturnas/viradas, trocas dinâmicas não homologadas, contextos não cobertos, abonos parciais, regras contratuais do banco de horas, relatórios legais e exportação REP, sessão/SSO, gestão administrativa completa, integrações genéricas e migração das bases antigas. Não use jornada fixa para simular essas regras. |
+| Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, saldo anterior e acumulado, conciliação automática, ajuste, compensação parcial/total e estorno vinculados. Sem integração à folha nem fechamento operacional do banco. |
+| Exportação de cadastros REP | TXT da empresa e dos colaboradores em cinco perfis verificados contra o gerador desktop: [guia](docs/EXPORTACAO-REP.md). Não equivale a AFDT/AEJ nem a homologação no equipamento. |
+| Pendências de paridade | Adicionais noturnos, 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos parciais, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, sessão/SSO, gestão administrativa completa, integrações genéricas e migração das bases antigas. Não use jornada fixa para simular essas regras. |
 | Implantação | Testes sintéticos; equipamento real, autorização de produção e desempenho de alto volume ainda não verificados. |
 
 Não reaponte o serviço de produção nem migre a base existente para este recorte.

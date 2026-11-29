@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import timebank
 from .db import connect
-from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card
+from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card, display_punch
 
 
 def router(config, actor, authorize):
@@ -119,7 +119,7 @@ def router(config, actor, authorize):
         stream=io.StringIO(newline=""); out=csv.writer(stream,delimiter=";")
         out.writerow(["Data","Marcações","Previsto (min)","Trabalhado (min)","Saldo (min)","Extra (min)","Atraso (min)","Saída antecipada (min)"])
         for d in saved["card"]["days"]:
-            out.writerow([d["day"]," / ".join(p["time"] for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))])
+            out.writerow([d["day"]," / ".join(display_punch(p) for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))])
         return Response(stream.getvalue().encode("utf-8-sig"),media_type="text/csv",
                   headers={"Content-Disposition":f'attachment; filename="cartao-conferencia-{closing_id}.csv"'})
     @api.get("/people/{employee_id}/time-bank")
@@ -143,10 +143,39 @@ def router(config, actor, authorize):
             c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
             return timebank.adjust(db,c,e,data,user["username"])
 
+    @api.get("/people/{employee_id}/time-bank/history")
+    def bank_history(company_id:int,employee_id:int,month:MONTH,user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id); person(db,company_id,employee_id)
+            return timebank.history(db,company_id,employee_id,month)
+
+    @api.get("/people/{employee_id}/time-bank/compensations")
+    def preview_compensation(company_id:int,employee_id:int,day:date,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN")
+            c,_=scope(db,user,company_id); e=person(db,company_id,employee_id)
+            return timebank.compensation_preview(db,c,e,day)
+
+    @api.post("/people/{employee_id}/time-bank/compensations",status_code=201)
+    def post_compensation(company_id:int,employee_id:int,data:timebank.Compensation,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            return timebank.compensate(db,c,e,data,user["username"])
+
+    @api.post("/people/{employee_id}/time-bank/compensations/{compensation_id}/reverse",status_code=201)
+    def reverse_compensation(company_id:int,employee_id:int,compensation_id:int,data:timebank.Reversal,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            return timebank.compensate(db,c,e,data,user["username"],compensation_id)
+
     from . import scheduling
     scheduling.mount(api,config,actor,scope,person)
     from . import manual_api
     manual_api.mount(api,config,actor,scope,person)
+    from . import rep_export_api
+    rep_export_api.mount(api,config,actor,scope,person)
     from . import reports
     reports.mount(api,config,actor,scope,person)
     return api

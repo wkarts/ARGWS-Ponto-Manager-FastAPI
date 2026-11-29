@@ -43,3 +43,12 @@ Para planejar a homologação, obtenha uma cópia SQLite consistente e offline p
 ## Atualização na mesma PR de homologação
 
 A matriz histórica acima descreve a primeira revisão. Nesta revisão vieram o primeiro acesso e os cadastros operacionais no navegador, o organograma, feriados contextuais, jornadas diurnas avançadas selecionadas, aviso prévio delimitado, inclusão/anulação individual ou em lote, banco de horas de conferência, central de relatórios e instalação offline por imagem. Consulte os guias de cada área para critérios exatos: não há equivalência automática para todos os 44 itens. Exportações oficiais/relatórios REP, transposição validada de histórico, equipamentos reais, portabilidade integral de integrações, sessões granulares e todos os regimes/decisões contratuais continuam sujeitos a implementação e homologação. Nenhuma funcionalidade foi marcada para remoção.
+
+
+### Conferência operacional da revisão atual
+
+| Recurso | O que está disponível | O que continua pendente |
+|---|---|---|
+| Virada do turno | Opção D/D+1, fuso e margem explícitos, competência pelo começo, marcações originais e duração em UTC, rejeição de ambiguidade e janela incompleta. Ver [jornadas](JORNADAS.md). | Adicionais noturnos convencionais, 12×36 e rateio em férias/feriado na virada. Não usar como folha. |
+| Banco de horas | Saldo anterior, movimento e saldo final do recorte; compensação parcial/total, reversão vinculada e trilha das linhas substituídas a partir da revisão. Ver [banco](BANCO-HORAS.md). | Vencimentos, limites contratuais, conversão em dinheiro, regras de convenção e reconciliação do histórico real. |
+| Arquivo de cadastro de REP | TXT de empresa e colaboradores nos cinco padrões observados no desktop, com referência de data e geração auditada. Ver [exportação](EXPORTACAO-REP.md). | Autorizar e validar importação por modelo/firmware separadamente. **Não** equivale a documento oficial/exportação de folha. |
