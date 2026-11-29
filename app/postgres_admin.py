@@ -18,6 +18,10 @@ from .postgres import PostgresTarget, connect, initialize
 
 _METADATA = {"ponto_schema_migration"}
 _ORDER_COLUMNS = {"connector_command", "connector_push_delivery", "rep_bridge_command"}
+_BRIDGE_TABLES = frozenset({
+    "company_bridge_identity", "company_bridge_receiver", "connector_device_identity",
+    "company_bridge_delivery",
+})
 
 
 def _file_hash(path):
@@ -59,6 +63,9 @@ def _destination_layout(connection):
 def _copy(source, connection, columns, dependencies, source_tables):
     if not {"company", "account", "employee", "mark"}.issubset(source_tables):
         raise ValueError("Origem não é um banco SQLite compatível do Ponto Manager Web.")
+    present_bridge = source_tables & _BRIDGE_TABLES
+    if present_bridge and present_bridge != _BRIDGE_TABLES:
+        raise ValueError("Snapshot contém um esquema parcial da Bridge; atualize uma cópia da origem.")
     unknown = source_tables - columns.keys()
     if unknown:
         raise ValueError("Tabelas não mapeadas: " + ", ".join(sorted(unknown)))

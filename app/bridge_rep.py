@@ -13,7 +13,10 @@ from pydantic import Field, StringConstraints, TypeAdapter, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from .db import connect
-from .establishments import authorize_company, receiver_enabled, scope_device
+from functools import partial
+
+from .establishments import authorize_company, scope_device
+from .company_bridge import eligible, v3_post
 from .push_commands import Claim, LEASE_SECONDS, QUEUE_SECONDS, _expire as expire_v1, _lease_hash, _mutate, _read
 from .push_receiver import _bearer, _establishment, _known_token, _rep
 from .timecard import Input
@@ -239,9 +242,9 @@ def _history(row, detail=False, now=None):
     return result
 
 
-def _claim(db, token, data, now):
-    eid=_establishment(db,token)
+def _claim(db, token, data, now,*,resolve=_establishment):
     uid=str(data.rep_id)
+    eid=resolve(db,token,uid)
     d=_rep(db,eid,uid)
     _tick(db,d["id"],now)
     expire_v1(db,d["id"],now)
@@ -259,8 +262,8 @@ def _claim(db, token, data, now):
             "operation":row["operation"],"payload":json.loads(row["payload"])}
 
 
-def _capabilities(db,token,data,now):
-    eid=_establishment(db,token)
+def _capabilities(db,token,data,now,*,resolve=_establishment):
+    eid=resolve(db,token,str(data.rep_id))
     device=_rep(db,eid,str(data.rep_id))
     if len(set(data.operations))!=len(data.operations):
         raise HTTPException(422,"Catálogo repetido.")
@@ -314,8 +317,8 @@ def _result(db,row,data):
     return {"employee":{"id":v.id,"name":_norm(v.name,52),"registration":_norm(v.registration,32),"active":v.active},"match":True}
 
 
-def _complete(db,token,command_id,data,now):
-    eid=_establishment(db,token)
+def _complete(db,token,command_id,data,now,*,resolve=_establishment):
+    eid=resolve(db,token,str(data.rep_id))
     device=_rep(db,eid,str(data.rep_id))
     row=db.execute("""SELECT * FROM rep_bridge_command WHERE id=? AND company_id=? AND
                  device_id=? AND establishment_id=? AND rep_uid=?""",
@@ -350,15 +353,16 @@ def _complete(db,token,command_id,data,now):
     return {"command_id":command_id,"status":"accepted"}
 
 
-def routers(config, actor):
-    online=APIRouter(prefix=PREFIX)
-    panel=APIRouter(prefix="/api/v1/devices/{did}/rep-bridge")
+def online_router(config,*,prefix=PREFIX,known=_known_token,resolve=_establishment,company_scope=False):
+    online=APIRouter(prefix=prefix)
 
     async def ingress(request,model,fn,*args):
         token=_bearer(request)
-        await run_in_threadpool(_known_token,config,token)
+        await run_in_threadpool(known,config,token)
+        if company_scope:
+            v3_post(request)
         data=await _read(request,model,limit=4096)
-        return await run_in_threadpool(_mutate,config,fn,token,*args,data)
+        return await run_in_threadpool(_mutate,config,partial(fn,resolve=resolve),token,*args,data)
 
     @online.post("/capabilities")
     async def advertise(request:Request):
@@ -373,6 +377,12 @@ def routers(config, actor):
     async def complete(command_id:UUID,request:Request):
         return await ingress(request,Complete,_complete,str(command_id))
 
+    return online
+
+
+def panel_router(config,actor):
+    panel=APIRouter(prefix="/api/v1/devices/{did}/rep-bridge")
+
     @panel.get("")
     def overview(did:int,user=Depends(actor)):
         with connect(config.database) as db:
@@ -385,7 +395,7 @@ def routers(config, actor):
             for row in db.execute("""SELECT * FROM rep_bridge_command WHERE device_id=? AND rep_uid=?
                 ORDER BY ready_at DESC,rowid DESC LIMIT 30""",(did,d["connector_uuid"])):
                 history.append(_history(row,now=now))
-            return {"enabled":bool(d["connector_uuid"] and receiver_enabled(db,d["establishment_id"])),
+            return {"enabled":eligible(db,d),
                     "can_mutate":bool(user["administrator"]),"can_request":authorize_company(db,user,d["company_id"]),
                     "reported":json.loads(reported["operations"]) if reported else None,
                     "operations":list(OPS),"history":history}
@@ -411,8 +421,8 @@ def routers(config, actor):
                 _check_admin(user)
                 if data.confirmation!=_phrase(d,data):
                     raise HTTPException(422,"Confirme a operação, o equipamento e o identificador.")
-            if not d["connector_uuid"] or not receiver_enabled(db,d["establishment_id"]):
-                raise HTTPException(409,"Vincule o REP e habilite o receptor deste estabelecimento.")
+            if not eligible(db,d):
+                raise HTTPException(409,"Vincule o REP e habilite o Bridge da empresa ou o receptor do estabelecimento.")
             now=int(time.time())
             _tick(db,did,now)
             basis=_checksum([user["username"],d["establishment_id"],d["connector_uuid"],
@@ -460,4 +470,8 @@ def routers(config, actor):
                 raise HTTPException(404,"Operação incerta indisponível ou já revisada.")
             return {"id":r["id"],"reviewed":True}
 
-    return online,panel
+    return panel
+
+
+def routers(config,actor):
+    return online_router(config),panel_router(config,actor)

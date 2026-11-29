@@ -102,15 +102,18 @@ def test_migrations_scope_guard(pg):
 def test_snapshot_migrates_content_and_sequence_without_sqlite_as_destination(pg, tmp_path):
     from hashlib import file_digest
     from app.postgres_admin import import_sqlite
+    from test_company_bridge import admin, send
 
     path = tmp_path / "source.sqlite"
     legacy = Config(path)
     raw = line(1).encode()
+    local_identity = str(uuid4())
+    legacy_company_delivery = delivery(line(3).encode())
     with TestClient(create_app(legacy), base_url="https://testserver") as client:
         with connect(path) as db:
             a = db.execute("INSERT INTO company(name) VALUES ('Matriz antiga')").lastrowid
             db.execute("INSERT INTO account(username,password_hash,administrator) VALUES (?,?,?)",
-                       ("write", hash_password(PASS), 0))
+                       ("write", hash_password(PASS), 1))
             db.execute("INSERT INTO membership VALUES (?,?,?)", ("write",a,"operator"))
             sid = headquarters_id(db,a)
             db.execute("INSERT INTO establishment_grant VALUES (?,?,?)",("write",sid,"operator"))
@@ -122,32 +125,64 @@ def test_snapshot_migrates_content_and_sequence_without_sqlite_as_destination(pg
         ident = result.json()["afd_id"]
         pushed = push(client, token, delivery((line(1)+line(2)).encode()))
         assert pushed.status_code in {200, 201}, pushed.text
+        inventory = request(client, "PUT", f"/admin/devices/{first}/connector-identity",
+                            json={"company_id":a,"establishment_id":sid,"connector_device_id":local_identity})
+        assert inventory.status_code == 200, inventory.text
+        bridge_token = admin(client, a, "/token").json()["token"]
+        bridge_catalog = send(client, "/reps", bridge_token).json()
+        assert bridge_catalog["reps"][0]["connector_device_id"] == local_identity
+        accepted = send(client, "/afd", bridge_token, legacy_company_delivery)
+        assert accepted.status_code == 201, accepted.text
     with path.open("rb") as src:
         digest = file_digest(src, "sha256").hexdigest()
     with pytest.raises(ValueError, match="Hash divergente"):
         import_sqlite(path, "0" * 64, pg.database)
     counts = import_sqlite(path, digest, pg.database)
-    assert counts["afd"] == 2
-    assert counts["connector_push_delivery"] == counts["connector_command_delivery_ordinal"] == 1
+    assert counts["afd"] == 3
+    assert counts["connector_push_delivery"] == counts["connector_command_delivery_ordinal"] == 2
+    assert all(counts[name] == 1 for name in (
+        "company_bridge_identity", "company_bridge_receiver",
+        "company_bridge_delivery", "connector_device_identity",
+    ))
     with path.open("rb") as src:
         assert file_digest(src, "sha256").hexdigest() == digest
     with TestClient(create_app(pg), base_url="https://testserver") as client:
         assert request(client,"GET",f"/devices/{first}/afd/{ident}").content == raw
         assert request(client,"GET","/companies").json()["companies"][0]["id"] == a
+        assert send(client, "/reps", bridge_token).json() == bridge_catalog
+        assert send(client, "/afd", bridge_token, legacy_company_delivery).json()["status"] == "duplicate"
+        assert send(client, "/reps", token).status_code == 401
+        assert send(client, "/state?rep_id="+local_identity, bridge_token).status_code == 403
         with connect(pg.database) as db:
             b = db.execute("INSERT INTO company(name) VALUES ('Nova')").lastrowid
             assert b > a
             assert headquarters_id(db,b) != sid
+        foreign_token = admin(client, b, "/token").json()["token"]
+        assert send(client, "/reps", foreign_token).json()["reps"] == []
+        assert send(client, "/afd", foreign_token, legacy_company_delivery).status_code == 403
+        # A direct FK violation cannot bind another company's receipt, even
+        # if the establishment and delivery UUID exist.
+        import sqlite3
+        with pytest.raises(sqlite3.IntegrityError), connect(pg.database) as db:
+            db.execute("INSERT INTO company_bridge_delivery VALUES(?,?,?)",
+                       (b, legacy_company_delivery["delivery_id"], sid))
+        received = send(client, "/afd", bridge_token, delivery(line(4).encode()))
+        assert received.status_code == 201, received.text
+        assert send(client, "/state?rep_id="+UUID, bridge_token).json()["state"]["next_nsr"] == 5
+        rotated = admin(client, a, "/token").json()["token"]
+        assert send(client, "/reps", bridge_token).status_code == 401
+        assert send(client, "/reps", rotated).json() == bridge_catalog
     with pytest.raises(ValueError, match="sem dados"):
         import_sqlite(path, digest, pg.database)
 
 
-def test_pg_dump_restore_retains_public_authorized_afd(pg, tmp_path):
+def test_pg_dump_restore_retains_authorized_afd_and_company_bridge(pg, tmp_path):
     import shutil
     import subprocess
     from pathlib import Path
     from psycopg.conninfo import conninfo_to_dict
     from app.postgres_admin import import_sqlite
+    from test_company_bridge import admin, send
 
     pgbin = Path(os.environ["PM_PG_TEST_BIN"]) if os.getenv("PM_PG_TEST_BIN") else None
     dump, restore = ((str(pgbin / cmd) if pgbin else shutil.which(cmd)) for cmd in ("pg_dump", "pg_restore"))
@@ -160,13 +195,17 @@ def test_pg_dump_restore_retains_public_authorized_afd(pg, tmp_path):
         with connect(path) as db:
             a = db.execute("INSERT INTO company(name) VALUES ('Restauração')").lastrowid
             db.execute("INSERT INTO account(username,password_hash,administrator) VALUES (?,?,?)",
-                       ("write", hash_password(PASS), 0))
+                       ("write", hash_password(PASS), 1))
             db.execute("INSERT INTO membership VALUES (?,?,?)", ("write",a,"operator"))
             sid = headquarters_id(db,a)
             db.execute("INSERT INTO establishment_grant VALUES (?,?,?)",("write",sid,"operator"))
-            first = db.execute("INSERT INTO device(company_id,name,timezone) VALUES (?,?,?)",
-                               (a,"REP 1","America/Bahia")).lastrowid
+            first = db.execute("INSERT INTO device(company_id,name,timezone,connector_uuid) VALUES (?,?,?,?)",
+                               (a,"REP 1","America/Bahia",UUID)).lastrowid
         ident = upload(client,raw,device=first).json()["afd_id"]
+        token = admin(client, a, "/token").json()["token"]
+        catalog = send(client, "/reps", token).json()
+        original_delivery = delivery(raw)
+        assert send(client, "/afd", token, original_delivery).status_code == 201
     from hashlib import sha256
     import_sqlite(path, sha256(path.read_bytes()).hexdigest(), pg.database)
     name = conninfo_to_dict(pg.database.dsn)["options"].removeprefix("-csearch_path=")
@@ -188,6 +227,8 @@ def test_pg_dump_restore_retains_public_authorized_afd(pg, tmp_path):
             with TestClient(create_app(restored), base_url="https://testserver") as client:
                 assert request(client,"GET",f"/devices/{first}/afd/{ident}").content == raw
                 assert request(client,"GET","/companies").json()["companies"][0]["id"] == a
+                assert send(client, "/reps", token).json() == catalog
+                assert send(client, "/afd", token, original_delivery).json()["status"] == "duplicate"
         finally:
             admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(other)))
 

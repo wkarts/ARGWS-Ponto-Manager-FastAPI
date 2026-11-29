@@ -18,7 +18,11 @@ migração do legado a uma cópia Web e revise as divergências antes de avança
    A saída informa contagens por tabela. A transferência não escreve no arquivo
    original, não sobrescreve banco populado e aborta integralmente em
    divergência. Não ignora tabelas/colunas desconhecidas. IDs, sequências,
-   contagens e ordenação dos arquivos/entregas são preservados. Arquivos que
+   contagens e ordenação dos arquivos/entregas são preservados. Se a Bridge
+   v3 já estava instalada na origem, o identificador público da empresa, os
+   hashes das credenciais, o vínculo de inventário e os recibos permanecem
+   válidos no mesmo escopo. Nenhuma associação é inferida pelo UUID antigo
+   do relógio e um esquema parcial da Bridge é recusado. Arquivos que
    vieram da base Web permanecem inicialmente legíveis como binários legados.
 4. Compare acessos por empresa/estabelecimento, AFD e marcações, apuração,
    histórico, abonos, fechamentos, relatórios e efeitos sobre a folha em
