@@ -64,3 +64,6 @@ Registre commit, digest, comportamento testado e versão anterior. Para uma cóp
 ## Build local (sem pacote GHCR)
 
 Com o checkout do commit revisado, `compose.yaml` original da raiz continua aceitando `docker compose -p ponto-build-homolog build web && docker compose -p ponto-build-homolog up -d --wait web`. Usa volume **nomeado** do projeto, não os binds da stack de imagem. Em instalação nova, configure o token direto em `.env` privado ou monte explicitamente seu arquivo somente leitura em `web` e aponte `_FILE` ao caminho interno. Reserve porta diferente se ambas as stacks coexistirem. Não renomeie um projeto que já tenha dados esperando encontrar o mesmo volume. Build local **não é** prova de publicação/visibilidade no GHCR e não exige merge.
+
+
+Para produção separada, administração SQLite e MinIO opcional, consulte [Infraestrutura e operação](INFRAESTRUTURA.md).

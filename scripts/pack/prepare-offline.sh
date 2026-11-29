@@ -26,7 +26,13 @@ PY
 cp scripts/pack/load-offline.sh "$dest/"
 cp docs/INSTALAR.md "$dest/INSTALAR.md"
 cp docs/OFFLINE.md "$dest/LEIA-ME.md"
-(cd "$dest" && sha256sum ponto-linux-amd64.docker.tar.gz IMAGE-ID IMAGE-TAG REVISAO compose.offline.yaml load-offline.sh INSTALAR.md LEIA-ME.md >SHA256SUMS)
+cp docs/INFRAESTRUTURA.md "$dest/INFRAESTRUTURA.md"
+cp scripts/deploy/db-admin.sh "$dest/db-admin.sh"
+cp docs/BACKUP-RESTAURACAO.md docs/PONTE-OPERACOES-REP.md "$dest/"
+cp compose.objects.yaml "$dest/"
+mkdir -p "$dest/scripts/deploy"
+cp scripts/deploy/object-transfer.sh "$dest/scripts/deploy/"
+(cd "$dest" && sha256sum ponto-linux-amd64.docker.tar.gz IMAGE-ID IMAGE-TAG REVISAO compose.offline.yaml load-offline.sh INSTALAR.md LEIA-ME.md INFRAESTRUTURA.md db-admin.sh BACKUP-RESTAURACAO.md PONTE-OPERACOES-REP.md compose.objects.yaml scripts/deploy/object-transfer.sh >SHA256SUMS)
 # Provar também especificamente o caminho load/save e o Compose distribuído, sem subida de serviço.
 docker image rm "$local_image" >/dev/null
 bash "$dest/load-offline.sh"

@@ -1,0 +1,55 @@
+# Optional private storage for verified backup copies. No link to SQLite runtime.
+services:
+  objects:
+    profiles: ["objects"]
+    image: "${PONTO_OBJECT_IMAGE:?Informe a imagem MinIO aprovada por digest}"
+    command: ["server", "/objects"]
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+    networks: [backup_private]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/ponto-objects/user
+      MINIO_ROOT_PASSWORD_FILE: /run/ponto-objects/password
+      MINIO_BROWSER: "off"
+    volumes:
+      - type: bind
+        source: ${PONTO_OBJECT_DATA_DIR:-./objects}
+        target: /objects
+        bind: {create_host_path: false}
+      - &credentials
+        type: bind
+        source: ${PONTO_OBJECT_CREDENTIALS_DIR:-./objects-secrets}
+        target: /run/ponto-objects
+        read_only: true
+        bind: {create_host_path: false}
+  object-transfer:
+    profiles: ["object-cli"]
+    image: "${PONTO_OBJECT_IMAGE:?Informe a imagem MinIO aprovada por digest}"
+    entrypoint: ["/bin/sh", "/usr/local/bin/ponto-object-transfer"]
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+    networks: [backup_private]
+    volumes:
+      - *credentials
+      - type: bind
+        source: ./scripts/deploy/object-transfer.sh
+        target: /usr/local/bin/ponto-object-transfer
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${PONTO_OBJECT_TRANSFER_DIR:-./backup-transfer}
+        target: /transfer
+        bind: {create_host_path: false}
+networks:
+  backup_private:
+    internal: true

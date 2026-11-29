@@ -5,6 +5,8 @@ mkdir -p "$out"
 tag=ponto-web-ci:build
 ready=ponto-web-ci:verified
 docker buildx build --load --platform linux/amd64 --provenance=false \
+  --build-arg "PONTO_NODE_BASE=${PONTO_NODE_BASE:-node:24-slim}" \
+  --build-arg "PONTO_PYTHON_BASE=${PONTO_PYTHON_BASE:-python:3.12-slim}" \
   --label "org.opencontainers.image.revision=$GITHUB_SHA" \
   --label "org.opencontainers.image.version=$BUILD_VERSION" \
   --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \

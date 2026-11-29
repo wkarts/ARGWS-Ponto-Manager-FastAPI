@@ -88,6 +88,9 @@ def enqueue_command(db, device, actor, now=None):
     current = int(time.time()) if now is None else int(now)
     did=device["id"]
     _expire(db,did,current)
+    from .bridge_rep import v2_is_open
+    if v2_is_open(db,did,current):
+        raise HTTPException(409,"Já existe uma operação aberta para este REP.")
     opened=db.execute("SELECT * FROM connector_command WHERE device_id=? AND state IN ('pending','running')",(did,)).fetchone()
     if opened and not _origin_matches(opened,device):
         db.execute("""UPDATE connector_command SET state='expired',lease_until=NULL,lease_hash=NULL,completed_at=CURRENT_TIMESTAMP
@@ -192,7 +195,7 @@ def _completed(row):
             "sha256":row["delivery_sha256"]}
 
 
-async def _read(request, model):
+async def _read(request, model, limit=BODY_LIMIT):
     types=request.headers.getlist("content-type")
     lengths=request.headers.getlist("content-length")
     if len(types)!=1 or types[0].split(";",1)[0].strip().lower()!="application/json":
@@ -200,7 +203,7 @@ async def _read(request, model):
     if len(lengths)!=1 or not re.fullmatch(r"[0-9]{1,9}",lengths[0]) or request.headers.getlist("transfer-encoding"):
         raise HTTPException(400,"Tamanho inválido.")
     declared=int(lengths[0])
-    if declared>BODY_LIMIT:
+    if declared>limit:
         raise HTTPException(413,"Comando acima do limite.")
     raw=bytearray()
     try:

@@ -1,11 +1,13 @@
-FROM node:24-slim AS frontend
+ARG PONTO_NODE_BASE=node:24-slim
+ARG PONTO_PYTHON_BASE=python:3.12-slim
+FROM ${PONTO_NODE_BASE} AS frontend
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim
+FROM ${PONTO_PYTHON_BASE}
 WORKDIR /srv/ponto-web
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PONTO_WEB_DATABASE=/data/ponto-web.sqlite3
 COPY requirements.txt ./

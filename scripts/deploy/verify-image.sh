@@ -72,6 +72,15 @@ export PONTO_WEB_DATA_DIR="$tmp/restored"
 probe verify
 probe_tls persist
 echo "Restauração de backup comprovada em volume descartável independente."
+if [[ -n "${PONTO_OBJECT_IMAGE:-}" ]]; then
+  bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
+else
+  object_tag=$(bash scripts/deploy/build-objects-qa.sh)
+  # No public mirror is assumed; this image stays only in the isolated runner.
+  PONTO_OBJECT_IMAGE="$object_tag" PONTO_OBJECT_LOCAL_QA=1 \
+    bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
+  docker image rm "$object_tag" >/dev/null
+fi
 "${compose[@]}" --profile worker up -d --no-build --wait --wait-timeout 90
 "${compose[@]}" exec -T worker python /usr/local/bin/ponto-health worker
 "${compose[@]}" exec -T worker python -c 'import os, sqlite3; assert os.getuid() == os.getgid() == 10001; db=sqlite3.connect("file:/data/ponto-web.sqlite3?mode=ro",uri=True); assert db.execute("select count(*) from job").fetchone()[0] == 0'

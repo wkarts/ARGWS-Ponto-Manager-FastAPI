@@ -47,3 +47,8 @@ app/static/
 /secrets-homolog/
 /data-homolog/
 /backups-homolog/
+/objects/
+/objects-secrets/
+/backup-transfer/
+/data-prod/
+/secrets-prod/

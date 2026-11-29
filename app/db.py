@@ -99,3 +99,5 @@ def initialize(path: Path):
         db.executescript(PUSH_SCHEMA)
         from .push_commands import SCHEMA as COMMAND_SCHEMA
         db.executescript(COMMAND_SCHEMA)
+        from .bridge_rep import SCHEMA as BRIDGE_SCHEMA
+        db.executescript(BRIDGE_SCHEMA)

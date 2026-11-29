@@ -66,9 +66,28 @@ def main():
                 req("POST",base+"/status",200,json={"rep_id":rid,"state":"online"},**bearer)
                 inbox=req("GET",f"/api/v1/devices/{did}/inbox",200,**admin)
                 assert len(inbox["deliveries"])==1 and inbox["last_status"]["state"]=="online"
+                v2="/api/v2/ponto-manager/conector"
+                panel=f"/api/v1/devices/{did}/rep-bridge"
+                req("POST",v2+"/capabilities",200,json={"rep_id":rid,"operations":["get_status","synchronize_clock"]},**bearer)
+                assert req("GET",panel,200,**admin)["reported"]==["get_status","synchronize_clock"]
+                ref=req("POST",panel+"/commands",202,json={"operation":"get_status","request_id":str(uuid4())},**admin)
+                chosen=req("POST",v2+"/commands/claim",200,json={"rep_id":rid},**bearer)
+                assert chosen["command_id"]==ref["id"] and chosen["operation"]=="get_status" and chosen["payload"]=={}
+                req("POST",v2+"/commands/claim",204,json={"rep_id":rid},**bearer)
+                ack={"rep_id":rid,"lease_token":chosen["lease_token"],"status":"ok","result":{"online":True}}
+                for _ in range(2):
+                    assert req("POST",v2+"/commands/"+ref["id"]+"/complete",200,json=ack,**bearer)["status"]=="accepted"
+                assert req("GET",panel+"/commands/"+ref["id"],200,**admin)["result"]=={"online":True}
+                ref=req("POST",panel+"/commands",202,json={"operation":"synchronize_clock","request_id":str(uuid4()),
+                    "confirmation":f"CONFIRMAR {did} synchronize_clock -"},**admin)
+                chosen=req("POST",v2+"/commands/claim",200,json={"rep_id":rid},**bearer)
+                assert chosen["command_id"]==ref["id"] and chosen["operation"]=="synchronize_clock"
+                req("POST",v2+"/commands/"+ref["id"]+"/complete",200,json={"rep_id":rid,"lease_token":chosen["lease_token"],
+                    "status":"denied","result":{}},**bearer)
+                assert req("GET",panel+"/commands/"+ref["id"],200,**admin)["state"]=="denied"
                 req("POST",f"/api/v1/admin/establishments/{eid}/receiver/revoke",200,json={},**admin)
                 req("POST",base+"/afd",401,json=packet,**bearer)
-                print("TLS verificado: fila, entrega, replay, conclusão, status e revogação; zero equipamento externo.")
+                print("TLS verificado: fila, entrega, replay, conclusão, status, operações v2 e revogação; zero equipamento externo.")
         finally:
             server.terminate()
             server.wait(timeout=10)

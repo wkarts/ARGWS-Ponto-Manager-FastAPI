@@ -77,6 +77,9 @@ def create_app(config=None):
     app.include_router(push_router(config))
     from .push_commands import command_router
     app.include_router(command_router(config))
+    from .bridge_rep import routers as bridge_routers
+    for bridge in bridge_routers(config,actor):
+        app.include_router(bridge)
     app.include_router(units.router(config,actor))
     app.include_router(bootstrap.router(config))
     app.include_router(web_session.router(config,actor))
