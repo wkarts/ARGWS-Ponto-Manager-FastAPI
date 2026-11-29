@@ -37,3 +37,36 @@ separadamente o SHA-256. Valide-o antes de restaurar e confira o inventário com
 verificada. Faça testes de leitura pelo aplicativo nesse destino e backup
 coordenado dos objetos MinIO quando o armazenamento externo estiver ativo.
 Um dump PostgreSQL, sozinho, não conserva objetos referenciados.
+
+### MinIO operacional e restauração coordenada
+
+O stack exige credenciais privadas por arquivo e bucket existente. A criação
+de AFD, anexos de abono e CSVs arquivados conserva os metadados e vínculos no
+PostgreSQL, mas escreve os novos arquivos no bucket privado. A API não
+expõe as chaves do bucket e verifica o SHA-256 dos bytes no download; arquivo
+indisponível retorna 503 e conteúdo divergente, 409. Um arquivo copiado do
+SQLite continua legível; a cópia do PostgreSQL inclui seus bytes legados.
+Uma falha que reverta a transação depois de enviar ao MinIO pode deixar objeto
+sem referência. O app não tem permissão de exclusão e o backup não reaproveita
+objetos sem referência.
+
+Pause escritas e deixe web/worker parados antes de reunir as duas metades
+do mesmo backup. Proteja a cópia usando um diretório privado e cifrado:
+
+- Faça o dump PostgreSQL e anote seu SHA-256.
+- Exporte o inventário e os objetos do mesmo estado:
+  `python -m app.postgres_objects export DIRETORIO_NOVO`.
+- Guarde os dois SHA-256 e os dois conjuntos.
+- Restaure primeiro o dump em PostgreSQL novo, depois aponte para um bucket
+  privado de ensaio e execute
+  `python -m app.postgres_objects restore DIRETORIO --expect-sha256 SHA256_DO_MANIFESTO`.
+  Valide igualdade do inventário e dos três tipos de download autenticados
+  antes de liberar o sistema. Não sobrescreva a instalação que está em uso.
+
+Para CI com PostgreSQL 17 e MinIO já inicializados: configure
+`PM_PG_TEST_DSN` da instância descartável (permissão de criar schema e banco),
+`PM_S3_TEST_ENDPOINT`, `PM_S3_TEST_BUCKET`, `PM_S3_TEST_ACCESS_KEY` e
+`PM_S3_TEST_SECRET_KEY` exclusivamente de um bucket de ensaio; rode
+`pytest -q tests/test_postgres.py`. Sem endpoint, o cenário MinIO real é
+marcado como indisponível, não como aprovado. Em runner com cliente libpq
+fora do PATH, `PM_PG_TEST_BIN` aponta para a pasta de `pg_dump`/`pg_restore`.

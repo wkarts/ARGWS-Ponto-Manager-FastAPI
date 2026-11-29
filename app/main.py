@@ -4,12 +4,13 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import bootstrap, web_session
 from .afd import LIMIT, InvalidAfd, persist
+from .object_store import ObjectIntegrityError, ObjectUnavailable, read_file
 from .config import Config
 from . import operational_permissions as op
 from .db import connect, initialize
@@ -32,9 +33,20 @@ def create_app(config=None):
     @asynccontextmanager
     async def lifespan(app):
         initialize(config.database)
+        objects = getattr(config.database, "objects", None)
+        if objects:
+            objects.check()
         yield
 
     app = FastAPI(title="Ponto Manager Web", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    @app.exception_handler(ObjectUnavailable)
+    async def objects_unavailable(request, exc):
+        return JSONResponse({"detail": "Armazenamento de arquivos indisponível."}, status_code=503)
+
+    @app.exception_handler(ObjectIntegrityError)
+    async def objects_integrity(request, exc):
+        return JSONResponse({"detail": "A integridade do arquivo não pôde ser confirmada."}, status_code=409)
+
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static / "assets", check_dir=False), name="assets")
 
@@ -181,11 +193,13 @@ def create_app(config=None):
     @app.get("/api/v1/devices/{device_id}/afd/{afd_id}")
     def afd_original(device_id: int, afd_id: int, user=Depends(actor)):
         with connect(config.database) as db:
-            device_for(db, user, device_id)
-            row = db.execute("SELECT original,sha256 FROM afd WHERE device_id=? AND id=?", (device_id, afd_id)).fetchone()
+            device = device_for(db, user, device_id)
+            metadata = ",object_key,object_size" if hasattr(db, "objects") else ""
+            row = db.execute(f"SELECT original,sha256{metadata} FROM afd WHERE device_id=? AND id=?", (device_id, afd_id)).fetchone()
             if not row:
                 raise HTTPException(404, "Arquivo indisponível")
-            return Response(row["original"], media_type="application/octet-stream",
+            raw = read_file(db, row, device["company_id"], "afd", "original")
+            return Response(raw, media_type="application/octet-stream",
                  headers={"Content-Disposition": f'attachment; filename="AFD-{afd_id}.txt"', "X-Content-SHA256": row["sha256"]})
 
     @app.post("/api/v1/devices/{device_id}/afd", status_code=201)

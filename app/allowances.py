@@ -11,6 +11,7 @@ from pydantic import Field, SecretStr, StringConstraints, model_validator
 
 from . import operational_permissions as op
 from .db import connect
+from .object_store import read_file
 from .timecard import Input, MONTH, TEXT, month_range
 
 
@@ -127,8 +128,9 @@ def mount(api,config,actor,scope,person):
                                  (employee_id,lo.isoformat(),hi.isoformat())))
             records=[dict(r) for r in rows]
             if may_write:
+                length = "COALESCE(e.object_size,length(e.content))" if hasattr(db, "objects") else "length(e.content)"
                 files={r["allowance_id"]:{"filename":r["filename"],"media_type":r["media_type"],"sha256":r["sha256"],"bytes":r["size"]}
-                    for r in db.execute("""SELECT e.allowance_id,e.filename,e.media_type,e.sha256,length(e.content) AS size
+                    for r in db.execute(f"""SELECT e.allowance_id,e.filename,e.media_type,e.sha256,{length} AS size
                     FROM allowance_evidence e JOIN daily_allowance a ON a.id=e.allowance_id
                     WHERE a.employee_id=? AND a.day BETWEEN ? AND ?""",(employee_id,lo.isoformat(),hi.isoformat()))}
                 for record in records:
@@ -158,8 +160,15 @@ def mount(api,config,actor,scope,person):
             rec=db.execute("INSERT INTO daily_allowance(employee_id,day,kind,minutes,reason,actor) VALUES (?,?,?,?,?,?)",
                             (employee_id,day,data.kind,data.minutes,data.reason,user["username"]))
             if attachment:
-                db.execute("INSERT INTO allowance_evidence(allowance_id,filename,media_type,sha256,content) VALUES (?,?,?,?,?)",
-                           (rec.lastrowid,*attachment))
+                objects = getattr(db, "objects", None)
+                if objects:
+                    filename,media_type,digest,raw = attachment
+                    key = objects.put(company_id, "allowance", digest, raw)
+                    db.execute("""INSERT INTO allowance_evidence(allowance_id,filename,media_type,sha256,object_key,object_size)
+                                  VALUES (?,?,?,?,?,?)""", (rec.lastrowid,filename,media_type,digest,key,len(raw)))
+                else:
+                    db.execute("INSERT INTO allowance_evidence(allowance_id,filename,media_type,sha256,content) VALUES (?,?,?,?,?)",
+                               (rec.lastrowid,*attachment))
             return {"id":rec.lastrowid}
 
     @api.get("/people/{employee_id}/allowances/{allowance_id}/evidence")
@@ -167,16 +176,16 @@ def mount(api,config,actor,scope,person):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True);person(db,company_id,employee_id)
-            row=db.execute("""SELECT e.filename,e.media_type,e.sha256,e.content FROM allowance_evidence e
+            metadata = ",e.object_key,e.object_size" if hasattr(db, "objects") else ""
+            row=db.execute(f"""SELECT e.filename,e.media_type,e.sha256,e.content{metadata} FROM allowance_evidence e
                 JOIN daily_allowance a ON a.id=e.allowance_id WHERE a.employee_id=? AND a.id=?""",(employee_id,allowance_id)).fetchone()
             if not row:
                 raise HTTPException(404,"Anexo indisponível.")
-            if sha256(row["content"]).hexdigest()!=row["sha256"]:
-                raise HTTPException(409,"A integridade do anexo não pôde ser confirmada.")
+            raw = read_file(db, row, company_id, "allowance", "content")
             db.execute("INSERT INTO allowance_evidence_access(allowance_id,actor) VALUES (?,?)",
                        (allowance_id,user["username"]))
             ext={"application/pdf":"pdf","image/png":"png","image/jpeg":"jpg"}[row["media_type"]]
-            return Response(row["content"],media_type="application/octet-stream",headers={
+            return Response(raw,media_type="application/octet-stream",headers={
                 "Content-Disposition":f"attachment; filename=\"abono-{allowance_id}.{ext}\"; filename*=UTF-8''{quote(row['filename'],safe='')}",
                 "X-Content-SHA256":row["sha256"],
                 "Content-Security-Policy":"default-src 'none'; sandbox",

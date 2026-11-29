@@ -140,3 +140,145 @@ def test_snapshot_migrates_content_and_sequence_without_sqlite_as_destination(pg
             assert headquarters_id(db,b) != sid
     with pytest.raises(ValueError, match="sem dados"):
         import_sqlite(path, digest, pg.database)
+
+
+def test_pg_dump_restore_retains_public_authorized_afd(pg, tmp_path):
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from psycopg.conninfo import conninfo_to_dict
+    from app.postgres_admin import import_sqlite
+
+    pgbin = Path(os.environ["PM_PG_TEST_BIN"]) if os.getenv("PM_PG_TEST_BIN") else None
+    dump, restore = ((str(pgbin / cmd) if pgbin else shutil.which(cmd)) for cmd in ("pg_dump", "pg_restore"))
+    if not dump or not restore:
+        pytest.skip("Instale pg_dump e pg_restore da versão do servidor")
+    path = tmp_path / "original.sqlite"
+    raw = line(1).encode()
+    legacy = Config(path)
+    with TestClient(create_app(legacy), base_url="https://testserver") as client:
+        with connect(path) as db:
+            a = db.execute("INSERT INTO company(name) VALUES ('Restauração')").lastrowid
+            db.execute("INSERT INTO account(username,password_hash,administrator) VALUES (?,?,?)",
+                       ("write", hash_password(PASS), 0))
+            db.execute("INSERT INTO membership VALUES (?,?,?)", ("write",a,"operator"))
+            sid = headquarters_id(db,a)
+            db.execute("INSERT INTO establishment_grant VALUES (?,?,?)",("write",sid,"operator"))
+            first = db.execute("INSERT INTO device(company_id,name,timezone) VALUES (?,?,?)",
+                               (a,"REP 1","America/Bahia")).lastrowid
+        ident = upload(client,raw,device=first).json()["afd_id"]
+    from hashlib import sha256
+    import_sqlite(path, sha256(path.read_bytes()).hexdigest(), pg.database)
+    name = conninfo_to_dict(pg.database.dsn)["options"].removeprefix("-csearch_path=")
+    archive = tmp_path / "backup.pgdump"
+    # Disposable integration role; no production secrets are needed for these subprocesses.
+    parts = conninfo_to_dict(pg.database.dsn)
+    env = dict(os.environ, PGHOST=parts["host"], PGPORT=parts["port"], PGUSER=parts["user"],
+               PGDATABASE=parts["dbname"], PGPASSWORD=parts.get("password", ""))
+    subprocess.run([dump,"-Fc","--no-owner","--no-privileges","--schema",name,"-f",str(archive)],check=True,env=env)
+    expected = sha256(archive.read_bytes()).hexdigest()
+    with psycopg.connect(os.environ["PM_PG_TEST_DSN"], autocommit=True) as admin:
+        other = "ponto_restore_" + uuid4().hex
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(other)))
+        try:
+            restored = Config(PostgresTarget(make_conninfo(pg.database.dsn, dbname=other)))
+            assert sha256(archive.read_bytes()).hexdigest() == expected
+            subprocess.run([restore,"--single-transaction","--exit-on-error","--no-owner","--no-privileges",
+                            "-d",other,str(archive)],check=True, env=env)
+            with TestClient(create_app(restored), base_url="https://testserver") as client:
+                assert request(client,"GET",f"/devices/{first}/afd/{ident}").content == raw
+                assert request(client,"GET","/companies").json()["companies"][0]["id"] == a
+        finally:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(other)))
+
+
+@pytest.mark.parametrize("backend", ["simulated", "minio"])
+def test_operational_objects_roundtrip(pg, backend, monkeypatch, tmp_path):
+    from base64 import b64decode
+    from io import BytesIO
+
+    from botocore.exceptions import ClientError
+    from app import object_store
+    from test_allowances import PNG_FIXTURE, create_allowance, fixture
+    from test_generated_reports import PATH, selected
+
+    simulated = {}
+    if backend == "minio":
+        if not os.environ.get("PM_S3_TEST_ENDPOINT"):
+            pytest.skip("Informe PM_S3_TEST_ENDPOINT de um bucket MinIO descartável")
+        store = object_store.ObjectStore(
+            os.environ["PM_S3_TEST_ENDPOINT"], os.environ["PM_S3_TEST_BUCKET"],
+            os.environ["PM_S3_TEST_ACCESS_KEY"], os.environ["PM_S3_TEST_SECRET_KEY"],
+        )
+    else:
+        store = object_store.ObjectStore("http://127.0.0.1", "disposable", "user-test", "secret-test")
+        class ObjectBackend:
+            def head_bucket(self, **request):
+                assert request["Bucket"] == "disposable"
+
+            def put_object(self, **request):
+                assert request["IfNoneMatch"] == "*"
+                if request["Key"] in simulated:
+                    raise ClientError({"ResponseMetadata":{"HTTPStatusCode":412}}, "PutObject")
+                simulated[request["Key"]] = request["Body"]
+
+            def get_object(self, **request):
+                raw = simulated[request["Key"]]
+                return {"ContentLength":len(raw), "Body":BytesIO(raw)}
+
+        monkeypatch.setattr(object_store, "_client", lambda config: ObjectBackend())
+    target = PostgresTarget(pg.database.dsn, store)
+    with TestClient(create_app(Config(target)), base_url="https://testserver") as client:
+        with connect(target) as db:
+            a = db.execute("INSERT INTO company(name) VALUES ('Arquivos')").lastrowid
+            assert a == 1
+            db.execute("INSERT INTO account(username,password_hash,administrator) VALUES (?,?,?)",
+                       ("write",hash_password(PASS),0))
+            db.execute("INSERT INTO membership VALUES (?,?,?)",("write",a,"operator"))
+            sid = headquarters_id(db,a)
+            db.execute("INSERT INTO establishment_grant VALUES (?,?,?)",("write",sid,"operator"))
+            first = db.execute("INSERT INTO device(company_id,name,timezone) VALUES (?,?,?)",
+                               (a,"REP 1","America/Bahia")).lastrowid
+        check_store(target)
+        raw = line(1).encode()
+        sent = upload(client,raw,device=first)
+        assert sent.status_code == 201, sent.text
+        ident = sent.json()["afd_id"]
+        assert upload(client,raw,device=first).json()["afd_id"] == ident
+        assert request(client,"GET",f"/devices/{first}/afd/{ident}").content == raw
+        person = fixture(client)
+        proof={"filename":"Comprovante sintetico.png","content_b64":PNG_FIXTURE}
+        allowance = create_allowance(client,person,23,evidence=proof)
+        assert allowance.status_code == 201, allowance.text
+        allowance_path = f"{person}/allowances/{allowance.json()['id']}/evidence"
+        assert request(client,"GET",allowance_path).content == b64decode(PNG_FIXTURE)
+        result = request(client,"GET",person+"/allowances?month=2026-11")
+        assert result.json()["allowances"][0]["evidence"]["bytes"] == len(b64decode(PNG_FIXTURE))
+        endpoint,data = selected(client)
+        expected = request(client,"GET",endpoint+"&format=csv").content
+        report = request(client,"POST",PATH,json=data)
+        assert report.status_code == 201, report.text
+        assert expected and request(client,"GET",f"{PATH}/{report.json()['id']}/download").content == expected
+        with connect(target, readonly=True) as db:
+            for table, column, kind in (
+                ("afd","original","afd"), ("allowance_evidence","content","allowance"),
+                ("generated_report","content","report"),
+            ):
+                legacy, key, digest = db.execute(f"SELECT {column},object_key,sha256 FROM {table}").fetchone()
+                assert legacy is None and key == store.key(a,kind,digest)
+        # Cross-account metadata can never choose a different tenant's object namespace.
+        with pytest.raises(object_store.ObjectIntegrityError):
+            store.get(a+1, "report", digest, key, len(expected))
+        from app.postgres_objects import backup_objects, restore_objects
+        folder = tmp_path / "dados"
+        exported = backup_objects(target, folder)
+        assert exported["files"] == 3
+        with pytest.raises(ValueError, match="manifesto divergente"):
+            restore_objects(target, folder, "0" * 64)
+        if backend == "simulated":
+            simulated.clear()
+        assert restore_objects(target, folder, exported["manifest_sha256"]) == exported
+        assert request(client,"GET",f"{PATH}/{report.json()['id']}/download").content == expected
+        if backend == "simulated":
+            simulated[key] = b"x" * len(expected)
+            assert request(client,"GET",f"{PATH}/{report.json()['id']}/download").status_code == 409

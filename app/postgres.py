@@ -9,6 +9,8 @@ import sqlite3
 
 import psycopg
 
+from .object_store import ObjectStore
+
 # A coarse transaction advisory lock preserves the pre-existing BEGIN IMMEDIATE
 # ordering semantics on this first port, including claims/leases and idempotency.
 WRITE_LOCK = 6380253455441721759
@@ -26,6 +28,7 @@ NOW = "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
 @dataclass(frozen=True)
 class PostgresTarget:
     dsn: str = field(repr=False)
+    objects: ObjectStore | None = None
 
 
 class Row(tuple):
@@ -54,8 +57,9 @@ def row_factory(cursor):
 
 
 class DB:
-    def __init__(self, connection):
+    def __init__(self, connection, objects):
         self.connection = connection
+        self.objects = objects
 
     @staticmethod
     def _query(statement):
@@ -114,7 +118,7 @@ def connect(target, *, readonly=False):
             connection.execute("SET TRANSACTION READ ONLY")
         connection.execute("SET LOCAL lock_timeout = '5s'")
         connection.execute("SET LOCAL TIME ZONE 'UTC'")
-        yield DB(connection)
+        yield DB(connection, target.objects)
 
 
 def initialize(target):
