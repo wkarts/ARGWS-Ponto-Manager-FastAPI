@@ -36,6 +36,7 @@ cp docs/OFFLINE.md "$pack/LEIA-ME.md"
 cp scripts/deploy/db-admin.sh scripts/pack/load-offline.sh compose.objects.yaml "$pack/"
 mkdir -p "$pack/scripts/deploy"
 cp scripts/deploy/object-transfer.sh "$pack/scripts/deploy/"
+bash scripts/pack/objects-assets.sh "$handoff" "$pack" "ghcr.io/${repo,,}"
 (cd "$pack"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >"$tmp/SHA256SUMS")
 mv -- "$tmp/SHA256SUMS" "$pack/SHA256SUMS"
 bash "$pack/load-offline.sh"

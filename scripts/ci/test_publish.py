@@ -32,7 +32,9 @@ def not_found(message):
     sys.exit(1)
 if pathlib.Path(sys.argv[0]).name == "gh":
     if args[0] == "api":
-        url = next(s for s in args if s.startswith("repos/"))
+        url = next(s for s in args if s.startswith(("repos/", "https://uploads.github.com/repos/")))
+        post = "--method" in args and args[args.index("--method")+1] == "POST"
+        patch = "--method" in args and args[args.index("--method")+1] == "PATCH"
         if "/git/ref/heads/" in url:
             print(state.get("head", sha))
         elif "matching-refs" in url:
@@ -40,33 +42,41 @@ if pathlib.Path(sys.argv[0]).name == "gh":
         elif url.endswith("/git/refs"):
             state["tags"] = [{"ref": "refs/tags/" + tag, "object":{"type":"commit","sha":sha}}]
             save()
+        elif url.endswith("/releases") and post:
+            assert "release" not in state
+            assert "tag_name=" + tag in args and "target_commitish=" + sha in args and "draft=true" in args
+            notes = next(a[6:] for a in args if a.startswith("body=@"))
+            state["release"] = {"id":42, "tag_name":tag, "draft":True, "prerelease":"prerelease=true" in args,
+                                "body":pathlib.Path(notes).read_text()}
+            save()
+            print(json.dumps(state["release"]))
         elif url.endswith("/releases"):
             print(json.dumps([state["release"]] if "release" in state else []))
         elif url.endswith("/releases/42/assets"):
             print(json.dumps(state.get("assets", [])))
+        elif url.endswith("/releases/42") and patch:
+            assert "draft=false" in args and len(state.get("assets", [])) == 3
+            assert ("make_latest=false" if state["release"]["prerelease"] else "make_latest=true") in args
+            state["release"]["draft"] = False
+            save()
+            print(json.dumps(state["release"]))
+        elif url.endswith("/releases/42"):
+            print(json.dumps(state["release"]))
         else: raise AssertionError(args)
-    elif args[:2] == ["release", "create"]:
-        assert "release" not in state and not any(x.startswith("--latest") for x in args)
-        state["release"] = {"id":42, "tag_name":tag, "draft":"--draft" in args, "prerelease":"--prerelease" in args,
-                            "body":pathlib.Path(args[args.index("--notes-file")+1]).read_text()}
-        save()
-    elif args[:2] == ["release", "upload"]:
-        import hashlib
-        asset = pathlib.Path(args[3])
-        assert args[2] == tag and "--clobber" not in args
-        assert state["release"]["draft"] is True
-        assert not any(a["name"] == asset.name for a in state.get("assets", []))
-        state.setdefault("assets", []).append({
-            "name":asset.name, "state":"uploaded",
-            "digest":"sha256:"+hashlib.sha256(asset.read_bytes()).hexdigest(),
-        })
-        save()
-    elif args[:2] == ["release", "edit"]:
-        assert "--draft=false" in args and len(state.get("assets", [])) == 3
-        assert ("--latest=false" in args if state["release"]["prerelease"] else "--latest" in args)
-        state["release"]["draft"] = False
-        save()
     else: raise AssertionError(args)
+elif pathlib.Path(sys.argv[0]).name == "curl":
+    import hashlib
+    assert "Authorization: Bearer fixture" in sys.stdin.read()
+    assert "--fail-with-body" in args and "--location" not in args
+    asset = pathlib.Path(args[args.index("--data-binary")+1][1:])
+    assert args[-1].endswith("/releases/42/assets?name="+asset.name)
+    assert state["release"]["draft"] is True
+    assert not any(a["name"] == asset.name for a in state.get("assets", []))
+    state.setdefault("assets", []).append({
+        "name":asset.name, "state":"uploaded",
+        "digest":"sha256:"+hashlib.sha256(asset.read_bytes()).hexdigest(),
+    })
+    save()
 else:
     if args[0] == "login":
         sys.stdin.read()
@@ -102,7 +112,7 @@ def test_publish_and_recover_without_overwriting(tmp_path, branch, version, alia
     image_id = "sha256:" + "d" * 64
     raw = json.dumps({"config": {"digest": image_id}, "layers": []})
     state.write_text(json.dumps({"input": raw}))
-    for command in ("gh", "skopeo"):
+    for command in ("gh", "skopeo", "curl"):
         exe = tmp_path / command
         exe.write_text(MOCK)
         exe.chmod(0o755)

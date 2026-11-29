@@ -27,4 +27,7 @@ jobs:
           fi
   validate:
     needs: promotion
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/validate.yml
