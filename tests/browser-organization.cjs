@@ -1,0 +1,30 @@
+const assert = require("node:assert/strict");
+
+module.exports = async function organization(page) {
+  await page.setViewportSize({width:1280,height:800});
+  await page.getByRole("button",{name:"Organização",exact:true}).click();
+  const dept = "Departamento sintético";
+  await page.getByLabel("Nome do cadastro").fill(dept);
+  await page.getByRole("button",{name:"Salvar cadastro"}).click();
+  await page.getByRole("cell",{name:dept,exact:true}).waitFor();
+  await page.getByRole("button",{name:"Lotações",exact:true}).click();
+  await page.getByLabel("Vigente a partir de").fill("2026-12-01");
+  await page.getByLabel("Departamento",{exact:true}).selectOption({label:dept});
+  await page.getByRole("button",{name:"Registrar lotação"}).click();
+  await page.getByText("Lotação registrada.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Feriados",exact:true}).click();
+  await page.getByLabel("Escopo do feriado").selectOption("department");
+  await page.getByLabel("Departamento do feriado",{exact:true}).selectOption({label:dept});
+  await page.getByLabel("Data do feriado").fill("2026-12-14");
+  await page.getByLabel("Nome do feriado").fill("Feriado sintético");
+  await page.getByRole("button",{name:"Registrar feriado"}).click();
+  const row = page.getByRole("row").filter({hasText:"Feriado sintético"});
+  await row.getByRole("cell",{name:"Ativo",exact:true}).waitFor();
+  await row.getByRole("button",{name:"Desativar",exact:true}).click();
+  await row.getByRole("cell",{name:"Inativo",exact:true}).waitFor();
+  if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/organizacao-desktop.png"});
+  await page.setViewportSize({width:375,height:760});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
+  if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/organizacao-mobile.png"});
+  console.log("Organização: departamento, lotação com vigência, feriado contextual e mobile aprovados.");
+};

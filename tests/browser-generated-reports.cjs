@@ -1,0 +1,25 @@
+const assert=require("node:assert/strict");
+const {createHash}=require("node:crypto");
+module.exports=async page=>{
+  await page.getByRole("button",{name:"Relatórios",exact:true}).click();
+  await page.getByRole("button",{name:"Consultar relatórios",exact:true}).click();
+  await page.getByLabel("Competência",{exact:true}).fill("2026-11");
+  const directLink=page.getByRole("link",{name:"CSV deste lote",exact:true});
+  await directLink.waitFor();
+  const direct=await page.request.get(new URL(await directLink.getAttribute("href"),page.url()).href);
+  assert.equal(direct.status(),200);
+  await page.getByRole("button",{name:"Arquivar este CSV",exact:true}).click();
+  await page.getByText("Relatório arquivado.",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Relatórios gerados",exact:true}).click();
+  const section=page.getByRole("region",{name:"Relatórios gerados",exact:true});
+  const file=section.getByRole("link",{name:/Horas · Lote #/});
+  await file.waitFor();
+  const result=await page.request.get(new URL(await file.getAttribute("href"),page.url()).href);
+  assert.equal(result.status(),200);
+  assert.deepEqual(await result.body(),await direct.body());
+  assert.equal(result.headers()["x-content-sha256"],createHash("sha256").update(await direct.body()).digest("hex"));
+  await page.setViewportSize({width:375,height:760});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+  await page.setViewportSize({width:1280,height:800});
+  console.log("Relatórios gerados: CSV exato arquivado e baixado por SHA, com interface móvel.");
+};

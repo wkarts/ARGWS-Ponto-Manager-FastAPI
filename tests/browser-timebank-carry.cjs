@@ -1,0 +1,22 @@
+module.exports = async function timebankCarry(page) {
+  const bank=page.getByRole("region",{name:"Banco de horas"});
+  await page.setViewportSize({width:1280,height:800});
+  await bank.getByLabel("Data da compensação").fill("2026-11-23");
+  await bank.getByRole("button",{name:"Conferir saldo disponível",exact:true}).click();
+  await bank.getByText("Disponível em 2026-11-23:",{exact:false}).waitFor();
+  await bank.getByLabel("Minutos para compensar").fill("120");
+  await bank.getByLabel("Justificativa da compensação").fill("Compensação de teste");
+  page.once("dialog",d=>d.accept());
+  await bank.getByRole("button",{name:"Compensar débito",exact:true}).click();
+  await bank.getByText("Saldo neste recorte: -330 min",{exact:true}).waitFor();
+  await bank.getByRole("button",{name:"Preparar estorno",exact:true}).click();
+  await bank.getByLabel("Justificativa da compensação").fill("Estorno de teste");
+  page.once("dialog",d=>d.accept());
+  await bank.getByRole("button",{name:"Registrar estorno",exact:true}).click();
+  await bank.getByText("Saldo neste recorte: -450 min",{exact:true}).waitFor();
+  await bank.getByLabel("Fim do recorte").fill("2026-11-24");
+  await bank.getByLabel("Início do recorte").fill("2026-11-24");
+  await bank.getByRole("button",{name:"Conferir recorte",exact:true}).click();
+  await bank.getByText(/Saldo anterior:\s*-450 min/).waitFor();
+  console.log("Banco de horas: compensação parcial, estorno e saldo anterior aprovados.");
+};

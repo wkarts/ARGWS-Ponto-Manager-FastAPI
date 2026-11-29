@@ -32,3 +32,23 @@ docker-compose.override.yml
 tmp/
 temp/
 *.tmp
+
+# Artefatos locais
+.venv/
+.pytest_cache/
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+app/static/
+
+# Instalação isolada por imagem (nunca versionar tokens, bancos e cópias).
+/secrets-homolog/
+/data-homolog/
+/backups-homolog/
+/objects/
+/objects-secrets/
+/backup-transfer/
+/data-prod/
+/secrets-prod/

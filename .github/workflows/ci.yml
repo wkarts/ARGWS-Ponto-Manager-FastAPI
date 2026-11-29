@@ -1,0 +1,27 @@
+name: CI da PR
+on:
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+concurrency:
+  group: ponto-web-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  promotion:
+    name: Política de promoção
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.ref }}
+      HEAD: ${{ github.event.pull_request.head.ref }}
+      HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+    steps:
+      - run: |
+          if [[ "$BASE" == main ]]; then
+            [[ "$HEAD" == develop && "$HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] ||
+              { echo "A publicação estável exige PR da develop deste repositório."; exit 2; }
+          fi
+  validate:
+    needs: promotion
+    uses: ./.github/workflows/validate.yml

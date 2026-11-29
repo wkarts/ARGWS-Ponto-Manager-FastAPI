@@ -1,0 +1,8 @@
+{
+  "name": "ponto-web-ci-browser",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}

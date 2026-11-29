@@ -1,0 +1,49 @@
+# Build local: mantém o volume nomeado original.
+x-runtime: &runtime
+  build:
+    context: .
+    args:
+      PONTO_NODE_BASE: ${PONTO_NODE_BASE:-node:24-slim}
+      PONTO_PYTHON_BASE: ${PONTO_PYTHON_BASE:-python:3.12-slim}
+  init: true
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,mode=1777
+  restart: unless-stopped
+services:
+  web:
+    <<: *runtime
+    ports:
+      - "127.0.0.1:${PONTO_WEB_PORT:-48150}:8000"
+    volumes:
+      - data:/data
+    environment:
+      FORWARDED_ALLOW_IPS: ${PONTO_WEB_PROXY_IPS:-127.0.0.1}
+      PONTO_WEB_BOOTSTRAP_TOKEN: ${PONTO_WEB_BOOTSTRAP_TOKEN:-}
+      PONTO_WEB_BOOTSTRAP_TOKEN_FILE: ${PONTO_WEB_BOOTSTRAP_TOKEN_FILE:-}
+      PONTO_WEB_BOOTSTRAP_ORIGIN: ${PONTO_WEB_BOOTSTRAP_ORIGIN:-}
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ponto-health", "web"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+  worker:
+    <<: *runtime
+    profiles: ["worker"]
+    command: ["python", "-m", "app.worker"]
+    volumes:
+      - data:/data
+    environment:
+      PONTO_WEB_WORKER_HEARTBEAT_FILE: /tmp/ponto-worker.heartbeat
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ponto-health", "worker"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+volumes:
+  data:

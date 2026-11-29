@@ -1,0 +1,21 @@
+const assert=require("node:assert/strict");
+module.exports=async page=>{
+ await page.getByRole("button",{name:"Cartão de ponto",exact:true}).click();
+ await page.getByLabel("Competência",{exact:true}).fill("2026-11");
+ await page.getByRole("button",{name:"Banco por seleção",exact:true}).click();
+ const part=page.getByRole("region",{name:"Banco de horas por seleção"});
+ await part.getByLabel("Início do lote").fill("2026-11-24");
+ await part.getByLabel("Fim do lote").fill("2026-11-24");
+ await part.getByRole("checkbox",{name:"Colaboradora de teste"}).check();
+ await part.getByRole("button",{name:"Conferir banco da seleção"}).click();
+ await part.getByText("Pronto",{exact:true}).waitFor();
+ await part.getByLabel("Justificativa do lote").fill("Conferência coletiva de bancada");
+ page.once("dialog",d=>d.accept());
+ await part.getByRole("button",{name:"Conciliar vínculos selecionados"}).click();
+ await part.getByRole("status").getByText("1 vínculo(s) atualizado(s) · 1 dia(s).",{exact:true}).waitFor();
+ await part.getByText(/^Recibo /).waitFor();
+ await page.setViewportSize({width:375,height:760});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
+ await page.setViewportSize({width:1280,height:800});
+ console.log("Banco por seleção: prévia, aprovação, recibo idempotente e mobile aprovados.");
+};

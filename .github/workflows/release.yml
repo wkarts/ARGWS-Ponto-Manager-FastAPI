@@ -1,0 +1,89 @@
+name: Release (FastAPI + Vue)
+on:
+  push:
+    branches: [develop, main]
+permissions:
+  contents: read
+concurrency:
+  group: ponto-web-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    name: Origem e versão
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Estável exige PR de promoção aprovada
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/stable-gate.sh
+      - id: plan
+        run: python3 scripts/ci/release.py
+  validate:
+    needs: prepare
+    uses: ./.github/workflows/validate.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      handoff: true
+  package:
+    name: Anexos offline e prova de instalação
+    needs: [prepare, validate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: validated-image-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff
+      - run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+      - name: Montar e testar anexos do canal a partir do OCI validado
+        env:
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash scripts/pack/prepare-release.sh "$RUNNER_TEMP/handoff"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff/release-assets/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+  publish:
+    name: GHCR e GitHub Release
+    needs: [prepare, validate, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: validated-image-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff/release-assets
+      - run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+      - name: Publicar os bytes aprovados; promover alias por digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash scripts/ci/publish.sh "$RUNNER_TEMP/handoff"

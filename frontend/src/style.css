@@ -1,0 +1,30 @@
+:root{font:15px system-ui,sans-serif;--primary:#245ad4;--bg:#f4f7fb;--muted:#506577;--line:#dce5ef;color:#132b3d;background:var(--bg)}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}h1{font-size:clamp(1.85rem,5vw,2.7rem);margin:.3rem 0}h2{margin-top:0}p{color:var(--muted)}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100dvh}.shell.compact{grid-template-columns:67px minmax(0,1fr)}
+.sidebar{position:relative;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:1rem;padding:1rem .65rem}
+.brand{min-height:53px;display:flex;align-items:center;gap:.6rem;white-space:nowrap}.brand small,.aside-footer span{display:block;color:var(--muted)}
+.symbol{display:grid;place-items:center;height:38px;width:38px;flex:none;border-radius:8px;background:var(--primary);color:white;font-weight:750;letter-spacing:.05em}
+.toggle{position:absolute;right:-14px;top:26px;z-index:2;width:28px;min-height:28px;border-radius:50%;padding:0;color:var(--muted)}
+.sidebar nav{display:grid;gap:.35rem}.caption,.eyebrow{font-size:.75rem;letter-spacing:.12em;font-weight:750;color:var(--muted)}.caption{padding:.25rem .6rem}
+.nav-link{display:flex;gap:.55rem;align-items:center;border:none;text-align:left;width:100%}.nav-link.active{background:#eaf0ff;color:var(--primary)}
+.nav-icon{font-size:1.2rem;min-width:1.1rem;text-align:center}.aside-footer{margin-top:auto;padding:.5rem}
+.compact .caption,.compact .nav-label,.compact .brand div,.compact .aside-footer{display:none}.compact .nav-link{justify-content:center}
+.topbar{min-height:70px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 2rem;gap:.7rem}.topbar label{display:flex;align-items:center;gap:.5rem}
+main{padding:2rem clamp(1rem,4vw,3rem);max-width:1300px;margin:auto}.content{padding:1rem;background:#fff;border:1px solid var(--line);border-radius:10px}
+.scope,form,.actions{display:flex;gap:.7rem;align-items:end;flex-wrap:wrap;margin:1rem 0}.actions{margin:0}
+label{display:grid;gap:.35rem;font-weight:600}input,select,button{padding:.55rem .65rem;font:inherit;min-height:44px;border-radius:7px;border:1px solid #aab8c8;background:white;color:inherit;max-width:100%}
+button{cursor:pointer;font-weight:650}.primary{color:white;background:var(--primary);border-color:var(--primary)}
+button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--primary);outline-offset:2px}
+button:disabled{cursor:default;opacity:.5}.table{overflow:auto}table{width:100%;border-collapse:collapse;background:white}
+th,td{text-align:left;padding:.6rem;border-bottom:1px solid var(--line);white-space:nowrap}th{background:var(--bg)}
+li{margin:.75rem 0;overflow-wrap:anywhere}a{color:#075b89}
+@media(max-width:720px){.shell,.shell.compact{grid-template-columns:1fr}.sidebar{border-right:0;border-bottom:1px solid var(--line);padding:.5rem 1rem;gap:.2rem}.sidebar nav{display:flex;flex-wrap:wrap}.caption,.aside-footer,.toggle,.top-caption{display:none}.nav-link{width:auto}.compact .nav-label,.compact .brand div{display:block}.topbar{padding:.5rem 1rem;min-height:54px}.content{padding:.7rem}.actions{flex-wrap:nowrap}}
+.workspace,.content,main,.table{min-width:0}
+@media(max-width:720px){.shell,.shell.compact{grid-template-columns:minmax(0,1fr)}}
+.cardtabs{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin:.75rem 0}.cardtabs button[aria-pressed="true"]{background:#dce9ff;color:#123878}.content fieldset{border:1px solid var(--line);display:flex;gap:.5rem;flex-wrap:wrap}.content fieldset label{flex-direction:row}.content fieldset input{width:auto;min-height:unset}@media print{.sidebar,.topbar,.print-hide,main>p[role="status"]{display:none!important}.shell{display:block}.content,.workspace,main,.table{width:auto;overflow:visible;padding:0;border:0}.table table{min-width:0;font-size:9pt}tr{break-inside:avoid}thead{display:table-header-group}}
+/* Native selects size themselves to the longest option, even when it is not selected. */
+.topbar label{min-width:0;max-width:100%}.topbar label select{min-width:0;max-width:min(28rem,100%);text-overflow:ellipsis}
+@media(max-width:720px){.topbar label{width:100%}.topbar label select{flex:1 1 0;max-width:none;width:0}.scope>label,form>label{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}}
+
+@media(max-width:720px){.topbar{flex-wrap:wrap}.topbar label{display:grid;grid-template-columns:minmax(0,7.5rem) minmax(0,1fr);width:100%}.topbar label select{width:100%;min-width:0}}

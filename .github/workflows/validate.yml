@@ -1,0 +1,113 @@
+name: Validação FastAPI + Vue
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: 0.0.0-pr
+      handoff:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  web:
+    name: Testes, interface e imagem Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BUILD_VERSION: ${{ inputs.version }}
+      # Optional reviewed pins, shared by PR and release. Empty falls back to
+      # the Dockerfile default; the tested OCI application is always handed off.
+      PONTO_NODE_BASE: ${{ vars.PONTO_NODE_BASE }}
+      PONTO_PYTHON_BASE: ${{ vars.PONTO_PYTHON_BASE }}
+      PONTO_OBJECT_IMAGE: ${{ vars.PONTO_MINIO_TEST_IMAGE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compilar Vue/Vite e testar a aplicação real
+        run: |
+          npm --prefix frontend ci --no-audit --no-fund
+          npm --prefix frontend run build
+          npm --prefix frontend test --if-present
+          python -m pip install -r requirements-test.txt
+          python -m pip check
+          python -m pytest -q tests scripts/ci
+          PYTHONPATH=. python scripts/qa/bridge-https.py
+          docker compose -f compose.yaml config --quiet
+          PONTO_OBJECT_IMAGE=${PONTO_OBJECT_IMAGE:-minio-config-only@sha256:0000000000000000000000000000000000000000000000000000000000000000} \
+            docker compose --profile objects --profile object-cli -f compose.objects.yaml config --quiet
+      - name: Cache do Chromium fixado para esta plataforma e lock
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ponto-web-chromium-ubuntu2404-${{ runner.arch }}-${{ hashFiles('scripts/ci/browser/package-lock.json') }}
+      - name: Provar o fluxo no Chromium com dados sintéticos
+        run: |
+          npm --prefix scripts/ci/browser ci --ignore-scripts --no-audit --no-fund
+          scripts/ci/browser/node_modules/.bin/playwright install --with-deps chromium
+          PLAYWRIGHT_MODULE="$PWD/scripts/ci/browser/node_modules/playwright" bash scripts/qa/browser-smoke.sh
+      - name: Preparar Skopeo
+        run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+      - name: Build, ida e volta OCI e prova HTTP
+        run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
+      - name: Instalar a imagem em stack efêmera, provar HTTPS e reinício persistente
+        run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
+      - name: Provar montagem real dos anexos develop e main, sem publicar
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        run: |
+          set -euo pipefail
+          for channel in develop main; do
+            trial=$(mktemp -d "$RUNNER_TEMP/release-dry-$channel-XXXXXX")
+            ln "$RUNNER_TEMP/handoff/image.tar" "$trial/image.tar"
+            cp "$RUNNER_TEMP/handoff/SHA256SUMS" "$trial/SHA256SUMS"
+            env -u GH_TOKEN -u GITHUB_TOKEN GITHUB_REF_NAME="$channel" bash scripts/pack/prepare-release.sh "$trial"
+            rm -rf -- "$trial"
+          done
+      - name: Guardar os mesmos bytes, somente para release desta execução
+        if: inputs.handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-image-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - name: Empacotar imagem Docker validada e Compose para instalação offline sem merge
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash scripts/pack/prepare-offline.sh "$RUNNER_TEMP/ponto-offline" "$RUNNER_TEMP/handoff"
+
+      - name: Entregar pacote offline de homologação
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ponto-fastapi-homologacao-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ponto-offline/homologacao/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - name: Entregar pacote offline do perfil produção (ensaio; não é release)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ponto-fastapi-producao-ensaio-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ponto-offline/producao/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
