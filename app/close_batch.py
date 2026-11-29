@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 from pydantic import Field, StringConstraints, model_validator
 
+from . import operational_permissions as op
 from .db import connect
 from .timebank import today
 from .timecard import Input, MONTH, card, month_range
@@ -80,13 +81,14 @@ def mount(api, config, actor, scope):
             db.execute("BEGIN")
             company, may_write=scope(db,user,company_id)
             response,_=preview(db,company,data)
-            return dict(response,may_write=may_write)
+            return dict(response,may_write=op.choices(db,user,company_id,may_write)[op.CLOSE])
 
     @api.post("/closing-batches")
     def commit(company_id:int,data:Confirm,user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             company,_=scope(db,user,company_id,True)
+            op.require(db,user,company_id,op.CLOSE)
             response,snapshots=preview(db,company,data)
             if response["expected_hash"]!=data.expected_hash:
                 raise HTTPException(409,"A conferência mudou. Atualize a prévia do lote.")

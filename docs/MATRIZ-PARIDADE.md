@@ -120,3 +120,8 @@ Ainda são trabalhos reproduzíveis sem essas amostras: refinar permissões de
 tratamento, ampliar tipos operacionais de arquivo de relatórios já gerados e
 adicionar diagnósticos de fila simulável. Estas tarefas não devem ser
 confundidas com validar folha, firmware ou migração real.
+
+A [separação das permissões operacionais](PERMISSOES-OPERACIONAIS.md) reproduz as
+três famílias de gestão demonstradas no catálogo Rust sem adicionar
+privilégios por empresa ou estabelecimento. Não reinterpreta o cadastro de
+todos os perfis do desktop, não inventa dupla aprovação e não cobre MFA/SSO.

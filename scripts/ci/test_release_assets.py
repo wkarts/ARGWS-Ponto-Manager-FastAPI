@@ -31,7 +31,7 @@ def test_channel_inventory_and_hashes(tmp_path, branch, profile, version):
     digest = "d" * 64
     commit = "a" * 40
     repo = "ghcr.io/wkarts/argws-ponto-manager-fastapi"
-    profiles.generate((ROOT / "compose.image.yaml").read_text(), pack, profile,
+    profiles.generate(pack, profile,
                       "ponto-manager-local:v" + version, digest, repo, release=True)
     (pack / "ponto-linux-amd64.docker.tar.gz").write_bytes(b"fixture-docker")
     (pack / "compose.objects.yaml").write_text("services: {}")

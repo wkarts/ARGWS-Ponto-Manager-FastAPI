@@ -5,13 +5,20 @@ import re
 from pathlib import Path
 
 PROFILES = {
-    "homologacao": ("homolog", 48150, "Homologação", "Validação pré-release de develop"),
-    "producao": ("prod", 48151, "Produção", "Ensaio do perfil estável de main; não é release"),
+    "homologacao": ("Homologação", "Validação pré-release de develop"),
+    "producao": ("Produção", "Ensaio do perfil estável de main; não é release"),
 }
 
 
-def generate(template: str, dest: Path, profile: str, tag: str, digest: str, repo: str, release: bool = False) -> None:
-    suffix, port, title, channel = PROFILES[profile]
+SOURCE_DIRS = {"homologacao": "develop", "producao": "production"}
+
+
+def profile_source(profile: str) -> Path:
+    return Path(__file__).resolve().parents[2] / "deploy" / SOURCE_DIRS[profile]
+
+
+def generate(dest: Path, profile: str, tag: str, digest: str, repo: str, release: bool = False) -> None:
+    title, channel = PROFILES[profile]
     tag_pattern = (r"ponto-manager-local:v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9a-zA-Z.-]+)?"
                    if release else r"ponto-manager-local:pr-[0-9]+-[a-f0-9]{40}")
     if not re.fullmatch(tag_pattern, tag):
@@ -21,44 +28,33 @@ def generate(template: str, dest: Path, profile: str, tag: str, digest: str, rep
     if not re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+", repo):
         raise ValueError("Destino futuro de release inesperado.")
 
-    rendered = (
-        template.replace(":-48150}", f":-{port}" + "}")
-        .replace("./data-homolog", f"./data-{suffix}")
-        .replace("./secrets-homolog", f"./secrets-{suffix}")
-        .replace("ghcr.io/wkarts/argws-ponto-manager-fastapi-homolog", repo)
-    )
+    source = profile_source(profile)
+    template = (source / "compose.yaml").read_text(encoding="utf-8")
+    template_env = (source / ".env.example").read_text(encoding="utf-8")
+    params = dict(re.findall(r"^(PONTO_WEB_(?:PORT|DATA_DIR|SECRETS_DIR))=([^\n]+)$", template_env, re.M))
+    port = params["PONTO_WEB_PORT"]
+    data_dir = params["PONTO_WEB_DATA_DIR"]
+    secrets_dir = params["PONTO_WEB_SECRETS_DIR"]
     online_name = f"compose.{profile}.yaml"
-    offline, count = re.subn(r"^  image: .*$", f'  image: "{tag}"\n  pull_policy: never', rendered, flags=re.M)
-    if count != 1:
-        raise ValueError("O modelo precisa declarar uma única imagem compartilhada.")
-    (dest / online_name).write_text(rendered, encoding="utf-8")
-    (dest / "compose.offline.yaml").write_text(offline, encoding="utf-8")
+
+    def with_image(image: str, policy: str) -> str:
+        out, count = re.subn(r"^  image: [^\n]+\n  pull_policy: always$", f'  image: "{image}"\n  pull_policy: {policy}', template, flags=re.M)
+        if count != 1:
+            raise ValueError("O modelo precisa declarar uma única imagem compartilhada com pull_policy.")
+        return out
+
+    expr = '${PONTO_WEB_IMAGE_REPO:-' + repo + '}@sha256:${PONTO_WEB_IMAGE_SHA256:?Informe o digest da release}'
+    (dest / online_name).write_text(with_image(expr, "always"), encoding="utf-8")
+    (dest / "compose.offline.yaml").write_text(with_image(tag, "never"), encoding="utf-8")
     digest_note = ("# Manifesto vinculado ao release. Confira o recibo antes de puxar."
                    if release else "# PR sem publicação no registry. Use compose.offline.yaml e load-offline.sh.")
-    (dest / ".env.example").write_text(
-        f"""# Parâmetros do pacote {title}. Copie para .env e proteja com chmod 0600.
-# Sem credenciais. Crie o token de setup por arquivo no host do Docker.
-COMPOSE_PROJECT_NAME=ponto-web-{suffix}
-PONTO_WEB_PORT={port}
-PONTO_WEB_DATA_DIR=./data-{suffix}
-PONTO_WEB_SECRETS_DIR=./secrets-{suffix}
-PONTO_WEB_BOOTSTRAP_TOKEN_FILE=/run/ponto-secrets/bootstrap
-PONTO_WEB_BOOTSTRAP_TOKEN=
-PONTO_WEB_BOOTSTRAP_ORIGIN=
-PONTO_WEB_PROXY_IPS=127.0.0.1
-
-{digest_note}
-PONTO_WEB_IMAGE_REPO={repo}
-PONTO_WEB_IMAGE_SHA256={digest}
-
-# MinIO opcional, separado da aplicação. Imagem aprovada não vem no pacote.
-PONTO_OBJECT_IMAGE=
-PONTO_OBJECT_DATA_DIR=./objects-{suffix}
-PONTO_OBJECT_CREDENTIALS_DIR=./objects-secrets-{suffix}
-PONTO_OBJECT_TRANSFER_DIR=./backup-transfer-{suffix}
-""",
-        encoding="utf-8",
-    )
+    env, count = re.subn(r"^PONTO_WEB_IMAGE=.*$", f"{digest_note}\nPONTO_WEB_IMAGE_REPO={repo}\nPONTO_WEB_IMAGE_SHA256={digest}",
+                         template_env, flags=re.M)
+    if count != 1:
+        raise ValueError("O perfil precisa declarar uma referência de imagem.")
+    (dest / ".env.example").write_text(env, encoding="utf-8")
+    (dest / "ORIGEM-DO-PERFIL.md").write_text(("Referência da stack online de origem. No ZIP, siga primeiro LEIA-ME.md e PERFIL.md.\n\n"
+         + (source / "README.md").read_text(encoding="utf-8").replace("[Instalação](../../docs/INSTALAR.md)", "LEIA-ME.md")), encoding="utf-8")
     if release:
         channel = "Pré-release de develop" if profile == "homologacao" else "Release estável de main"
         (dest / "PERFIL.md").write_text(
@@ -75,7 +71,7 @@ PONTO_OBJECT_TRANSFER_DIR=./backup-transfer-{suffix}
 A mesma imagem testada também é distribuída no outro perfil, com configurações diferentes.
 Não é tag, publicação GHCR, instalação em seu servidor nem autorização para cortar produção.
 
-- Porta loopback padrão: `{port}`; dados: `./data-{suffix}`; segredos: `./secrets-{suffix}`.
+- Porta loopback padrão: `{port}`; dados: `{data_dir}`; segredos: `{secrets_dir}`.
 - Compose para **este** pacote: `compose.offline.yaml`. Importe com `bash load-offline.sh`.
 - `{online_name}` é o modelo por digest. Use somente após obter o recibo de um
   release publicado no canal correto e substituir origem e digest conforme o recibo.
@@ -98,4 +94,4 @@ if __name__ == "__main__":
     p.add_argument("repo")
     p.add_argument("--release", action="store_true")
     args = p.parse_args()
-    generate(Path("compose.image.yaml").read_text(encoding="utf-8"), args.dest, args.profile, args.tag, args.digest, args.repo, args.release)
+    generate(args.dest, args.profile, args.tag, args.digest, args.repo, args.release)

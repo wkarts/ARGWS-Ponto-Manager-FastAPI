@@ -5,10 +5,16 @@ set -euo pipefail
 pack=$(realpath -- "${1:?diretório do pacote}")
 profile=${2:?perfil}
 case "$profile" in
-  homologacao) expected_port=48150; suffix=homolog;;
-  producao) expected_port=48151; suffix=prod;;
+  homologacao) expected_port=48150; suffix=homolog; source=develop; channel=develop;;
+  producao) expected_port=48151; suffix=prod; source=production; channel=latest;;
   *) exit 2;;
 esac
+docker compose --env-file "deploy/$source/.env.example" --profile worker -f "deploy/$source/compose.yaml" \
+  config --format json | jq -e --arg port "$expected_port" --arg suffix "$suffix" --arg tag "$channel" '
+  all(.services[]; .image==("ghcr.io/wkarts/argws-ponto-manager-fastapi:"+$tag)
+     and .pull_policy=="always" and (has("build")|not)) and
+  (.services.web.ports[0] | .host_ip=="127.0.0.1" and (.published|tostring)==$port) and
+  any(.services.web.volumes[]; .target=="/data" and (.source|endswith("/data-"+$suffix)))' >/dev/null
 image=$(cat "$pack/IMAGE-TAG")
 base=(docker compose --project-directory "$pack" --env-file "$pack/.env.example")
 proof() {

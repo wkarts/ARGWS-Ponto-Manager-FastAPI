@@ -1,16 +1,38 @@
-# Instalação de homologação: FastAPI + Vue
+# Instalação de homologação e produção: FastAPI + Vue
 
 Use um **Docker Standalone Linux/amd64**, um nome de stack, um diretório e uma porta exclusivos. Não reutilize banco MySQL/Laravel, volume de produção, AFDs de funcionários ou relógios ligados ao desktop. A instalação começa sem contas prontas, sem dados de exemplo e **somente com o web**. A interface vem compilada na imagem, sem Node, Git, pip ou CLI do aplicativo no host. Esta receita não é para Docker Swarm, clusters com volumes distribuídos ou SQLite em NFS/SMB.
 
 ## 1. Identifique a imagem, não adivinhe uma tag
 
-Abra o resumo da execução **Candidata isolada PR 1** correspondente ao commit revisado. Copie o nome do pacote e o digest de manifesto `sha256:…` do recibo. Na stack, `PONTO_WEB_IMAGE_REPO` recebe só o nome, e `PONTO_WEB_IMAGE_SHA256` recebe os **64 hexadecimais após** `@sha256:`. Não use o SHA Git, o hash do arquivo `image.tar`, a tag de localização ou um exemplo inventado. O arquivo falha na configuração sem o digest. Enquanto não houver recibo e pull bem-sucedido, a imagem não está comprovadamente disponível; veja a [publicação pré-merge e alternativa de build local](RELEASE.md#candidata-pré-merge-da-pr-1).
+Na página **Releases** do GitHub, escolha a pré-release de `develop` para
+homologação ou a release estável de `main` para produção. Use o Compose e o
+`.env.example` do respectivo ZIP. No modo online, escolha o Compose por digest;
+`PONTO_WEB_IMAGE_REPO` recebe só o nome e `PONTO_WEB_IMAGE_SHA256` os 64 caracteres
+hexadecimais após `@sha256:`. Não use SHA de commit, ID Docker ou hash do ZIP.
+Para instalação comum, também há modelos em [deploy/develop](../deploy/develop)
+e [deploy/production](../deploy/production) com `PONTO_WEB_IMAGE` apontando
+respectivamente para `:develop` e `:latest` após a publicação. O modelo de
+produção usa porta 48151 e diretórios `data-prod` e `secrets-prod`.
+Para instalar antes da primeira pré-release sem publicar nada, use o pacote
+offline da PR ou o build local documentado abaixo.
 
-Para pacote privado, habilite o acesso de leitura ao GHCR no endpoint/registry do Dockge/Portainer ou no Docker que fará o pull. Não cole credenciais de GitHub no Compose. Se público, pull anônimo deve funcionar. Verifique na máquina do Docker (substitua o recibo):
+A publicação usa o token nativo do GitHub Actions. **Instalar a imagem pública
+não requer `docker login` nem PAT.** A visibilidade do repositório não garante
+a visibilidade do pacote GHCR. Depois de publicada a release, confira o pacote
+em **Packages** e faça este teste sem reaproveitar credenciais do Docker:
 
 ```sh
-docker pull 'ghcr.io/wkarts/argws-ponto-manager-fastapi-homolog@sha256:<digest-do-recibo>'
+config_anonimo=$(mktemp -d)
+docker --config "$config_anonimo" pull 'ghcr.io/wkarts/argws-ponto-manager-fastapi@sha256:<digest-da-release>'
+resultado=$?
+rmdir "$config_anonimo"
+test "$resultado" -eq 0
 ```
+
+Se o pull der `denied`/`unauthorized`, confira o digest e a visibilidade do
+pacote. Só o mantenedor deve torná-lo público, se autorizado. Não configure PAT
+no Compose para contornar essa verificação. Antes desse teste, não trate a
+disponibilidade anônima como confirmada.
 
 ## 2. Prepare volumes e o segredo no host do Docker
 
@@ -29,10 +51,10 @@ O comando de criação não substitui um token existente. O diretório de dados 
 
 ## 3. Suba o web, sem worker
 
-Use **[compose.image.yaml](../compose.image.yaml)** integral da mesma revisão do recibo. Esse arquivo usa **só imagem, nunca build**. Configure as variáveis abaixo (sem as aspas angulares):
+Use o **Compose por digest do ZIP da release** (ou o [compose.image.yaml](../compose.image.yaml) da mesma revisão). Esse arquivo usa **só imagem, nunca build**. Configure as variáveis abaixo (sem as aspas angulares):
 
 ```dotenv
-PONTO_WEB_IMAGE_REPO=ghcr.io/wkarts/argws-ponto-manager-fastapi-homolog
+PONTO_WEB_IMAGE_REPO=ghcr.io/wkarts/argws-ponto-manager-fastapi
 PONTO_WEB_IMAGE_SHA256=<64 hexadecimais do recibo>
 PONTO_WEB_PORT=48150
 PONTO_WEB_DATA_DIR=/opt/stacks/ponto-web-homolog/data-homolog
@@ -44,7 +66,7 @@ PONTO_WEB_BOOTSTRAP_TOKEN_FILE=/run/ponto-secrets/bootstrap
 - **Portainer:** no endpoint **Docker Standalone**, faça **Stacks → Add stack → Web editor**, nome exclusivo, cole o YAML e preencha **Environment variables**. Clique em **Deploy the stack**. Não habilite atualização automática, webhook nem perfil de worker. Os binds absolutos evitam depender do diretório temporário do editor. [Guia oficial de stacks](https://docs.portainer.io/user/docker/stacks/add).
 - **Compose V2 pela CLI:** na pasta da stack, salve o YAML como `compose.yaml` e as variáveis em `.env` (modo 0600). Execute `docker compose config --quiet && docker compose pull web && docker compose up -d --wait web`. Com o arquivo chamado `compose.image.yaml`, use `docker compose -f compose.image.yaml` em todos esses comandos. O Compose de build do repositório é outro arquivo.
 
-Só a porta **127.0.0.1:48150** do host é publicada. Para testar a partir do computador do operador, use um túnel: `ssh -N -L 48150:127.0.0.1:48150 usuario@servidor` e abra **http://127.0.0.1:48150/** no navegador local. Não acesse o IP público por HTTP.
+Só a porta **127.0.0.1:48150** do host é publicada. Use o endereço local no host ou o proxy reverso HTTPS existente, por exemplo o CloudPanel. Não é necessário criar credencial de deploy nem conectar o GitHub Actions ao servidor.
 
 **Proxy TLS opcional:** use uma origem HTTPS dedicada; defina `PONTO_WEB_BOOTSTRAP_ORIGIN=https://ponto.exemplo.br` sem barra final. Preserve o Host original e **sobrescreva** X-Forwarded-Proto com o esquema do proxy. Defina `PONTO_WEB_PROXY_IPS` com o IP exato do peer confiável do proxy visto pelo Uvicorn (pode ser o gateway da bridge, não o IP do navegador); não use `*` e não exponha a porta. Configure limite de tentativas de login no proxy. Se seu proxy Docker não alcança o loopback do host, não abra a porta como remendo: use uma rede dedicada de proxy com controle e sem publicação pública direta, ou use o túnel.
 

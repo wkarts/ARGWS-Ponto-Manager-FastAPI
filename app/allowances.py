@@ -9,6 +9,7 @@ from urllib.parse import quote
 from fastapi import Depends, HTTPException, Response
 from pydantic import Field, SecretStr, StringConstraints, model_validator
 
+from . import operational_permissions as op
 from .db import connect
 from .timecard import Input, MONTH, TEXT, month_range
 
@@ -134,7 +135,8 @@ def mount(api,config,actor,scope,person):
                     if record["id"] in files:
                         record["evidence"]=files[record["id"]]
             closed=db.execute("SELECT 1 FROM closing WHERE employee_id=? AND month=?",(employee_id,month)).fetchone()
-            return {"allowances":records,"closed":bool(closed)}
+            return {"allowances":records,"closed":bool(closed),
+                    "can_write":op.choices(db,user,company_id,may_write)[op.TREAT]}
 
     @api.post("/people/{employee_id}/allowances",status_code=201)
     def add(company_id:int,employee_id:int,data:Allowance,user=Depends(actor)):
@@ -142,6 +144,7 @@ def mount(api,config,actor,scope,person):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True);e=person(db,company_id,employee_id)
+            op.require(db,user,company_id,op.TREAT)
             if day<e["admitted"] or e["dismissed"] and day>e["dismissed"]:
                 raise HTTPException(422,"Data fora do vínculo.")
             require_open(db,employee_id,day)
@@ -185,6 +188,7 @@ def mount(api,config,actor,scope,person):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True);person(db,company_id,employee_id)
+            op.require(db,user,company_id,op.TREAT)
             row=db.execute("SELECT day,void_at FROM daily_allowance WHERE employee_id=? AND id=?",
                            (employee_id,allowance_id)).fetchone()
             if not row:

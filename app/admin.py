@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, SecretStr, model_validator
 from .auth import hash_password
+from . import operational_permissions as op
 from .db import connect
 from .timecard import Input, TEXT
 
@@ -89,7 +90,8 @@ def admin_router(config,actor):
                 "grants":"SELECT username,company_id,role FROM membership ORDER BY company_id,username",
                 "devices":"SELECT id,company_id,establishment_id,name,timezone,connector_uuid,interval_seconds,last_nsr FROM device ORDER BY company_id,name",
             }
-            return {k:[dict(x) for x in db.execute(q)] for k,q in tables.items()}
+            return {**{k:[dict(x) for x in db.execute(q)] for k,q in tables.items()},
+                    "operational_policies":op.list_policies(db)}
 
     @api.post("/companies",status_code=201)
     def company(data:Company,who=Depends(admin)):
@@ -133,6 +135,21 @@ def admin_router(config,actor):
                    ON CONFLICT(username,company_id) DO UPDATE SET role=excluded.role""",(data.username,data.company_id,data.role))
             audit(db,who,"membership.set",data.username,{"company_id":data.company_id,"role":data.role})
             return {"role":data.role}
+
+    @api.post("/operational-policy")
+    def policy(data:op.Policy,who=Depends(admin)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=db.execute("SELECT administrator FROM account WHERE username=?",(data.username,)).fetchone()
+            company=db.execute("SELECT 1 FROM company WHERE id=?",(data.company_id,)).fetchone()
+            if user is None or company is None:
+                raise HTTPException(404,"Usuário ou empresa indisponível")
+            if user["administrator"]:
+                raise HTTPException(422,"O administrador conserva o acesso de instalação.")
+            before,after=op.set_policy(db,data)
+            audit(db,who,"operational_policy.set",data.username,
+                  {"company_id":data.company_id,"before":before,"rules":after})
+            return {"company_id":data.company_id,"username":data.username,"rules":after}
 
     @api.post("/devices",status_code=201)
     def device(data:Device,who=Depends(admin)):

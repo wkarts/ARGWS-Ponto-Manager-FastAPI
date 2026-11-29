@@ -90,6 +90,8 @@ def initialize(path: Path):
         db.executescript(GRID_SCHEMA)
         from .admin import SCHEMA as ADMIN_SCHEMA
         db.executescript(ADMIN_SCHEMA)
+        from .operational_permissions import SCHEMA as OPERATIONAL_SCHEMA
+        db.executescript(OPERATIONAL_SCHEMA)
         from .timebank import BANK_SCHEMA
         db.executescript(BANK_SCHEMA)
         from .bank_batch import SCHEMA as BATCH_SCHEMA

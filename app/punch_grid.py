@@ -9,6 +9,7 @@ from fastapi import Depends, HTTPException
 from pydantic import Field, StringConstraints, model_validator
 
 from . import manual
+from . import operational_permissions as op
 from .db import connect
 from .timecard import HM, MONTH, Input, month_range
 
@@ -121,11 +122,12 @@ def mount(api,config,actor,scope,person):
             db.execute("BEGIN")
             _,write=scope(db,user,company_id)
             state=grid(db,company_id,person(db,company_id,employee_id),month)
-            return dict(state,can_write=write)
+            return dict(state,can_write=op.choices(db,user,company_id,write)[op.TREAT])
 
     @api.post("/people/{employee_id}/punch-grid")
     def save(company_id:int,employee_id:int,data:GridEdit,user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True)
+            op.require(db,user,company_id,op.TREAT)
             return apply(db,company_id,person(db,company_id,employee_id),data,user["username"])

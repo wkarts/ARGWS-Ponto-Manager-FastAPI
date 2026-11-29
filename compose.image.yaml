@@ -1,6 +1,6 @@
 # Docker Standalone / Compose V2. Diretórios locais preexistentes; veja docs/INSTALAR.md.
 x-runtime: &runtime
-  image: "${PONTO_WEB_IMAGE_REPO:-ghcr.io/wkarts/argws-ponto-manager-fastapi-homolog}@sha256:${PONTO_WEB_IMAGE_SHA256:?Informe os 64 hexadecimais do digest publicado}"
+  image: "${PONTO_WEB_IMAGE_REPO:-ghcr.io/wkarts/argws-ponto-manager-fastapi}@sha256:${PONTO_WEB_IMAGE_SHA256:?Informe os 64 hexadecimais do digest publicado}"
   init: true
   user: "10001:10001"
   read_only: true

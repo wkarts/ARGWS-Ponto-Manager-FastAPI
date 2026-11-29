@@ -16,7 +16,6 @@ A referência orientou a separação de desenvolvimento/produção, imagens base
 | PR para `main` | Só aceita promoção da `develop` do mesmo repo, com os mesmos checks. Revisão, proteção de branch e merge humano continuam necessários. |
 | Push oficial em `develop` | Pré-release/alias develop, após validação. |
 | Push oficial em `main` | Release estável somente após comprovar a PR de promoção já mesclada; publica os mesmos bytes OCI validados. |
-| Candidata pré-merge | Fluxo separado, exige ref protegida e SHA revisado. Não é disparado por uma PR comum. |
 
 Para fixar o build, configure no CI as variáveis não secretas `PONTO_NODE_BASE` e `PONTO_PYTHON_BASE` como imagens revisadas com `@sha256:<digest>`. Os mesmos argumentos funcionam no Compose de build e em `docker build --build-arg PONTO_NODE_BASE=... --build-arg PONTO_PYTHON_BASE=... .`. Sem configuração, preservamos as bases nativas públicas Node 24/Python 3.12. Não hospede cópias das imagens privadas do Escriture. Para reproduzir o ambiente offline, importe o **artefato final** verificado da PR, conforme [OFFLINE.md](OFFLINE.md), em vez de recompilar dependências ou retaguear outra revisão. `compose.image.yaml` continua exigindo digest de manifesto; não use SHA do Git no campo de digest.
 

@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from "vue";
 const p=defineProps({endpoint:String,month:String,api:Function,editable:Boolean});
 const emit=defineEmits(["changed"]);
 const items=ref([]), closed=ref(false), loaded=ref(false), busy=ref(false), status=ref("");
+const allowed=ref(false),canEdit=computed(()=>p.editable&&allowed.value);
 const choice=ref({day:"",kind:"minutes",minutes:60,reason:""});
 const cancelling=ref(null), cancelReason=ref("");
 const upload=ref(null);
@@ -27,10 +28,10 @@ function encoded(file){
 }
 async function refresh(){
   const r=await p.api(p.endpoint+"/allowances?month="+encodeURIComponent(p.month));
-  items.value=r.allowances;closed.value=r.closed;loaded.value=true;
+  items.value=r.allowances;closed.value=r.closed;allowed.value=r.can_write===true;loaded.value=true;
 }
 async function act(fn){
-  if(busy.value||!loaded.value||closed.value)return;
+  if(!canEdit.value||busy.value||!loaded.value||closed.value)return;
   busy.value=true;status.value="";
   try{await fn();emit("changed");await refresh();}
   catch(e){status.value=e.message;}
@@ -59,7 +60,7 @@ onMounted(()=>refresh().catch(e=>status.value=e.message));
   <h2>Abonos por dia</h2>
   <p>Abone até o déficit do dia, por inteiro ou em minutos. O lançamento não cria batidas, horas trabalhadas ou saldo extra. Em turno com virada, informe o dia de início.</p>
   <p v-if="closed">Competência fechada. Somente consulta.</p>
-  <form v-if="editable&&!closed&&loaded" @submit.prevent="add">
+  <form v-if="canEdit&&!closed&&loaded" @submit.prevent="add">
     <label>Data do abono<input type="date" required :min="month+'-01'" :max="end" v-model="choice.day"></label>
     <label>Tipo de abono<select aria-label="Tipo de abono" v-model="choice.kind"><option value="minutes">Parcial em minutos</option><option value="day">Déficit integral do dia</option></select></label>
     <label v-if="choice.kind==='minutes'">Minutos autorizados<input type="number" required min="1" max="1440" v-model.number="choice.minutes"></label>
@@ -76,9 +77,9 @@ onMounted(()=>refresh().catch(e=>status.value=e.message));
       <p>{{r.reason}} · {{r.actor}} · {{r.created_at}} UTC</p>
       <p v-if="r.evidence"><a :href="'/api/v1'+endpoint+'/allowances/'+r.id+'/evidence'" download>Baixar comprovante: {{r.evidence.filename}}</a></p>
       <p v-if="r.void_at">Anulado: {{r.void_reason}} · {{r.void_actor}} · {{r.void_at}} UTC</p>
-      <button v-else-if="editable&&!closed&&cancelling!==r.id" type="button"
+      <button v-else-if="canEdit&&!closed&&cancelling!==r.id" type="button"
               :disabled="busy" @click="cancelling=r.id;cancelReason=''">Anular abono {{r.day}}</button>
-      <form v-if="cancelling===r.id" @submit.prevent="voidEntry">
+      <form v-if="canEdit&&cancelling===r.id" @submit.prevent="voidEntry">
         <label>Justificativa da anulação<input required maxlength="120" v-model.trim="cancelReason"></label>
         <button class="primary" :disabled="busy">Confirmar anulação</button>
         <button type="button" :disabled="busy" @click="cancelling=null">Voltar</button>

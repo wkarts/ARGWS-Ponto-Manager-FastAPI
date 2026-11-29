@@ -1,11 +1,12 @@
 <script setup>
 import {computed,ref,onMounted,watch} from "vue";
 import Establishments from "./Establishments.vue";
+import OperationalPolicy from "./OperationalPolicy.vue";
 const props=defineProps({api:Function}),emit=defineEmits(["changed"]);
 const config=ref(null),siteConfig=ref(null),tab=ref("company"), busy=ref(false),msg=ref(""),err=ref("");
 const company=ref(""),login=ref(""),pass=ref(""),target=ref(""),cid=ref(""),role=ref("viewer"),name=ref(""),uuid=ref(""),zone=ref("America/Bahia");
 const site=ref("");
-const tabs={company:"Empresas",users:"Usuários",grants:"Acessos da empresa",establishments:"Estabelecimentos",devices:"Equipamentos"};
+const tabs={company:"Empresas",users:"Usuários",grants:"Acessos da empresa",operations:"Permissões operacionais",establishments:"Estabelecimentos",devices:"Equipamentos"};
 const destinations=computed(()=>siteConfig.value?.establishments.filter(s=>s.company_id===cid.value)??[]);
 const siteFor=id=>siteConfig.value?.establishments.find(s=>s.id===id);
 watch(cid,()=>{site.value="";});
@@ -27,6 +28,7 @@ onMounted(()=>refresh().catch(e=>err.value=e.message));
 <template v-if="tab==='users'"><h2>Usuários</h2><form @submit.prevent="save('/users',{username:login,password:pass})"><label>Login do novo usuário<input v-model="login" required pattern="[A-Za-z0-9_.\-]{1,64}" autocomplete="off"></label><label>Senha inicial<input v-model="pass" required type="password" autocomplete="new-password" minlength="14" maxlength="128"></label><button class="primary" :disabled="busy">Cadastrar usuário</button></form>
 <details><summary>Trocar senha de usuário</summary><form @submit.prevent="rotate"><label>Conta<select v-model="target" required><option value="">Selecione</option><option v-for="a in config.users" :value="a.username">{{a.username}}</option></select></label><label>Nova senha<input v-model="pass" type="password" autocomplete="new-password" minlength="14" required></label><button :disabled="busy">Trocar senha</button></form></details></template>
 <template v-if="tab==='grants'"><h2>Acessos da empresa</h2><p>Este vínculo dá acesso às pessoas, cartões e relatórios da empresa inteira. Para permitir acesso a equipamentos, conceda acesso à Matriz ou à Filial na guia Estabelecimentos.</p><form @submit.prevent="allowGrant"><label>Usuário<select v-model="target" required><option value="">Selecione</option><option v-for="a in config.users.filter(x=>!x.administrator)" :value="a.username">{{a.username}}</option></select></label><label>Empresa do vínculo<select v-model="cid" required><option v-for="c in config.companies" :value="c.id">{{c.name}}</option></select></label><label>Permissão<select v-model="role"><option value="viewer">Consulta</option><option value="operator">Operação</option><option value="none">Remover acesso</option></select></label><button class="primary" :disabled="busy">Salvar acesso</button></form><ul><li v-for="g in config.grants" :key="g.company_id+g.username">{{g.username}} · {{config.companies.find(c=>c.id===g.company_id)?.name}} · {{g.role==='operator'?'Operação':'Consulta'}}</li></ul></template>
+<OperationalPolicy v-if="tab==='operations'" :config="config" :busy="busy" @save="v=>save('/operational-policy',v)" />
 <Establishments v-if="tab==='establishments'" :config="config" :sites="siteConfig" :api="props.api" @changed="changed" />
 <template v-if="tab==='devices'"><h2>Equipamentos</h2><p>Escolha a Matriz ou a Filial de destino. Para receber AFDs enviados pelo Conector local, use o UUID deste equipamento nele cadastrado e emita o token no mesmo estabelecimento. Sem UUID ou sem credencial, continue importando o AFD manualmente.</p>
 <form @submit.prevent="save('/devices',{company_id:cid,establishment_id:site,name,timezone:zone,connector_uuid:uuid||null})">

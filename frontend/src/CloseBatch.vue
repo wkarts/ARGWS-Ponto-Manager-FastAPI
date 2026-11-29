@@ -9,11 +9,11 @@ function safe(fn){return async()=>{if(busy.value)return;busy.value=true;message.
  try{await fn();}catch(e){message.value=e.message;}finally{busy.value=false;}
 };}
 const post=(path,data)=>p.api(base.value+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
-const load=safe(async()=>{const result=await p.api(base.value+"/people");all.value=result.people;editing.value=result.can_write;});
+const load=safe(async()=>{const result=await p.api(base.value+"/people");all.value=result.people;editing.value=result.operational_permissions?.["fechamentos:manage"]===true;});
 const selection=()=>({month:p.month,employees:ids.value.slice()});
 const inspect=safe(async()=>{plan.value=null;plan.value=await post("/closing-batches/preview",selection());});
 const commit=safe(async()=>{
- if(!plan.value?.can_close||!editing.value||!window.confirm("Fechar todos os cartões válidos desta seleção? Fechamentos anteriores não serão substituídos."))return;
+ if(!plan.value?.can_close||!plan.value?.may_write||!editing.value||!window.confirm("Fechar todos os cartões válidos desta seleção? Fechamentos anteriores não serão substituídos."))return;
  const result=await post("/closing-batches",{...selection(),expected_hash:plan.value.expected_hash});
  plan.value=result;message.value=result.created+" novo(s) fechamento(s). Os demais já estavam fechados.";
 });
@@ -29,7 +29,7 @@ onMounted(load);
  <p v-if="!visible.length && !busy">Nenhum colaborador encontrado.</p>
  <fieldset v-else><legend>Colaboradores deste lote</legend><label v-for="e in visible" :key="e.id"><input type="checkbox" :value="e.id" v-model="ids" :disabled="busy||ids.length>=25&&!ids.includes(e.id)">{{e.name}}</label></fieldset>
  <div class="actions"><button type="button" :disabled="busy||!ids.length" @click="inspect">Conferir lote</button>
- <button type="button" v-if="editing && plan" class="primary" :disabled="busy||!plan.can_close||!plan.rows.some(r=>r.status==='pronto')" @click="commit">Confirmar fechamento do lote</button></div></div>
+ <button type="button" v-if="editing && plan?.may_write" class="primary" :disabled="busy||!plan.can_close||!plan.rows.some(r=>r.status==='pronto')" @click="commit">Confirmar fechamento do lote</button></div></div>
  <p role="status">{{message||(busy?"Processando seleção…":"")}}</p>
  <div class="table" v-if="plan"><table><caption>Conferência individual antes do fechamento</caption><thead><tr><th>Colaborador</th><th>Situação</th><th>Pendências</th><th>Retrato</th></tr></thead>
  <tbody><tr v-for="r in plan.rows" :key="r.employee_id"><th scope="row">{{r.employee}}</th><td>{{states[r.status]}}</td><td>{{r.issues}}</td><td>{{r.closing_id?'#'+r.closing_id:'—'}}</td></tr></tbody></table></div>

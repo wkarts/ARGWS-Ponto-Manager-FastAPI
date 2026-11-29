@@ -12,6 +12,7 @@ function openTab(next){
  tab.value=next;
 }
 const data=ref(null), action=ref("add"), target=ref(""), time=ref(""), reason=ref("");
+const canEdit=computed(()=>p.editable&&data.value?.can_write===true);
 const zone=ref(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
 const queue=ref([]), requestKey=ref(""), message=ref(""), busy=ref(false), history=ref([]), before=ref(null);
 let seq=0;
@@ -35,7 +36,7 @@ async function load(append=false){
 }
 watch(tab,v=>{if(v==="day")load();});watch(day,()=>load());watch(action,()=>{target.value="";});onMounted(()=>load());
 function stage(){
- if(!p.editable||!data.value||data.value.closed||busy.value||requestKey.value||queue.value.length>=100)return;
+ if(!canEdit.value||!data.value||data.value.closed||busy.value||requestKey.value||queue.value.length>=100)return;
  const why=reason.value.trim(), a=action.value; if(why.length<3){message.value="Descreva o motivo em pelo menos três caracteres.";return;}
  const choice=options.value.find(x=>x.key===target.value);
  if(a!=="add"&&!choice)return;
@@ -44,7 +45,7 @@ function stage(){
  reason.value="";target.value="";time.value="";message.value="Alteração na lista. Confira antes de aplicar.";
 }
 async function submit(){
- if(!p.editable||busy.value||!data.value||data.value.closed||!queue.value.length)return;
+ if(!canEdit.value||busy.value||!data.value||data.value.closed||!queue.value.length)return;
  busy.value=true;message.value="";
  try{
   if(!requestKey.value)requestKey.value=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
@@ -65,14 +66,14 @@ function describe(h){return h.manual_id?"Manual #"+h.manual_id:"Equipamento #"+h
 <p role="status">{{message}}</p>
 <template v-if="data">
 <p v-if="data.closed" role="note">Competência fechada. Os ajustes deste mês estão bloqueados.</p>
-<form v-if="editable && !data.closed && !requestKey" @submit.prevent="stage">
+<form v-if="canEdit && !data.closed && !requestKey" @submit.prevent="stage">
 <label>Operação<select v-model="action" aria-label="Operação"><option v-for="(name,a) in names" :key="a" :value="a">{{name}}</option></select></label>
 <template v-if="action==='add'"><label>Horário local<input v-model="time" type="time" required></label>
 <label>Fuso horário (IANA)<input v-model="zone" list="manual-zones" maxlength="80" required></label><datalist id="manual-zones"><option>America/Bahia</option><option>America/Sao_Paulo</option><option>America/Manaus</option><option>America/Rio_Branco</option></datalist></template>
 <label v-else>Batida do dia<select v-model="target" aria-label="Batida do dia" required><option value="" disabled>{{options.length?'Selecione a batida':'Nenhuma disponível'}}</option><option v-for="o in options" :key="o.key" :value="o.key">{{o.label}}</option></select></label>
 <label>Justificativa<input v-model="reason" required minlength="3" maxlength="500"></label>
 <button :disabled="busy || queue.length>=100">Adicionar à lista</button></form>
-<template v-if="queue.length"><h3>Conferir lote ({{queue.length}}/100)</h3>
+<template v-if="canEdit && queue.length"><h3>Conferir lote ({{queue.length}}/100)</h3>
 <ol><li v-for="(entry,i) in queue" :key="i">{{names[entry.changes.action]}} · {{entry.day}} · {{entry.label}} · {{entry.changes.reason}}
 <button v-if="!requestKey" :disabled="busy" @click="queue.splice(i,1)">Retirar da lista</button></li></ol>
 <div class="cardtabs"><button class="primary" :disabled="busy||data.closed" @click="submit">{{requestKey?'Reenviar mesmo lote':'Aplicar lote'}}</button>

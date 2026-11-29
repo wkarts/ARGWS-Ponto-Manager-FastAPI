@@ -109,6 +109,7 @@ const assert = require("node:assert/strict");
   await require("../../tests/browser-dashboard.cjs")(page);
   await require("../../tests/browser-allowances.cjs")(page);
   await require("../../tests/browser-establishments.cjs")(page);
+  await require("../../tests/browser-operational-permissions.cjs")(page);
   await require("../../tests/browser-rep-bridge.cjs")(page);
   await ctx.close(); // Isolar o browser de sessão das credenciais API explícitas.
   await require("../../tests/browser-session.cjs")(browser,target.origin);

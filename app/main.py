@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import bootstrap, web_session
 from .afd import LIMIT, InvalidAfd, persist
 from .config import Config
+from . import operational_permissions as op
 from .db import connect, initialize
 from . import establishments as units
 
@@ -139,7 +140,8 @@ def create_app(config=None):
             if eid is None:return []
             allowed=units.device_allowed(db,user,eid,write=True)
             enabled=units.receiver_enabled(db,eid)
-            return [dict(r,can_write=allowed,receiver_enabled=enabled) for r in db.execute("""SELECT id,name,timezone,last_nsr,establishment_id,
+            policy=op.choices(db,user,company_id,allowed)
+            return [dict(r,can_write=allowed,can_receive=policy[op.RECEIVE],can_review=policy[op.TREAT],receiver_enabled=enabled) for r in db.execute("""SELECT id,name,timezone,last_nsr,establishment_id,
                  connector_uuid IS NOT NULL AS paired FROM device WHERE company_id=? AND establishment_id=? ORDER BY name""",(company_id,eid))]
 
     @app.get("/api/v1/devices/{device_id}/marks")
@@ -155,7 +157,8 @@ def create_app(config=None):
     def review(device_id: int, nsr: int, data: Review, user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
-            device_for(db, user, device_id, True)
+            d=device_for(db, user, device_id, True)
+            op.require(db,user,d["company_id"],op.TREAT)
             if not db.execute("SELECT 1 FROM mark WHERE device_id=? AND nsr=?", (device_id, nsr)).fetchone():
                 raise HTTPException(404, "Marcação indisponível")
             rid = db.execute("INSERT INTO review(device_id,nsr,decision,reason,actor) VALUES (?,?,?,?,?)",
@@ -193,7 +196,8 @@ def create_app(config=None):
             raise HTTPException(415, "Envie o AFD como application/octet-stream")
         def check_access():
             with connect(config.database) as db:
-                device_for(db, user, device_id, True)
+                device=device_for(db, user, device_id, True)
+                op.require(db,user,device["company_id"],op.RECEIVE)
 
         await run_in_threadpool(check_access)
         buf = bytearray()
@@ -206,6 +210,7 @@ def create_app(config=None):
             with connect(config.database) as db:
                 db.execute("BEGIN IMMEDIATE")
                 device = device_for(db, user, device_id, True)
+                op.require(db,user,device["company_id"],op.RECEIVE)
                 return persist(db, device, request.headers.get("x-afd-filename", "afd.txt"), bytes(buf), user["username"])
 
         try:
@@ -230,6 +235,7 @@ def create_app(config=None):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             device = device_for(db, user, device_id, True)
+            op.require(db,user,device["company_id"],op.RECEIVE)
             from .push_commands import enqueue_command
             command=enqueue_command(db,device,user["username"])
             return {"id":command}

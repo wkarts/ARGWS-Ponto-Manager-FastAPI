@@ -19,8 +19,7 @@ def test_profiles_have_distinct_parameters_and_never_pull_offline(tmp_path, prof
     tag = "ponto-manager-local:pr-1-" + "a" * 40
     digest = "1" * 64
     repo = "ghcr.io/wkarts/argws-ponto-manager-fastapi"
-    template = (ROOT / "compose.image.yaml").read_text()
-    profiles.generate(template, tmp_path, profile, tag, digest, repo)
+    profiles.generate(tmp_path, profile, tag, digest, repo)
 
     env = (tmp_path / ".env.example").read_text()
     assert f"COMPOSE_PROJECT_NAME=ponto-web-{suffix}" in env
@@ -29,6 +28,13 @@ def test_profiles_have_distinct_parameters_and_never_pull_offline(tmp_path, prof
     assert f"PONTO_WEB_IMAGE_SHA256={digest}" in env
     assert re.search(r"^PONTO_WEB_BOOTSTRAP_TOKEN=$", env, re.M)
     assert re.search(r"^PONTO_OBJECT_IMAGE=$", env, re.M)
+
+    source = profiles.profile_source(profile)
+    source_compose = (source / "compose.yaml").read_text()
+    alias = "develop" if profile == "homologacao" else "latest"
+    assert f':{alias}}}"' in source_compose and "pull_policy: always" in source_compose
+    assert f"PONTO_WEB_IMAGE={repo}:{alias}" in (source / ".env.example").read_text()
+    assert "ORIGEM-DO-PERFIL.md" in {item.name for item in tmp_path.iterdir()}
 
     offline = (tmp_path / "compose.offline.yaml").read_text()
     online = (tmp_path / f"compose.{profile}.yaml").read_text()

@@ -37,7 +37,7 @@ for profile in homologacao producao; do
   cp scripts/deploy/object-transfer.sh "$pack/scripts/deploy/"
   (cd "$pack" && sha256sum \
     .env.example ponto-linux-amd64.docker.tar.gz IMAGE-ID IMAGE-TAG IMAGE-MANIFEST-SHA256 VERSAO REVISAO \
-    "compose.$profile.yaml" compose.offline.yaml PERFIL.md load-offline.sh INSTALAR.md LEIA-ME.md INFRAESTRUTURA.md \
+    "compose.$profile.yaml" compose.offline.yaml PERFIL.md ORIGEM-DO-PERFIL.md load-offline.sh INSTALAR.md LEIA-ME.md INFRAESTRUTURA.md \
     db-admin.sh BACKUP-RESTAURACAO.md PONTE-OPERACOES-REP.md compose.objects.yaml scripts/deploy/object-transfer.sh > SHA256SUMS)
   docker image rm "$local_image" >/dev/null
   bash "$pack/load-offline.sh"

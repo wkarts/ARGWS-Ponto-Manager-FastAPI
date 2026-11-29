@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from . import timebank
+from . import timebank, operational_permissions as op
 from .db import connect
 from .establishments import authorize_company
 from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card, display_punch
@@ -34,7 +34,8 @@ def router(config, actor, _authorize=None):
         with connect(config.database) as db:
             db.execute("BEGIN")
             _,may_write=scope(db,user,company_id)
-            return {"can_write":may_write,"whole_company":True,"people":[dict(r) for r in db.execute("SELECT id,name,identifier,admitted,dismissed FROM employee WHERE company_id=? ORDER BY name,id",(company_id,))]}
+            return {"can_write":may_write,"operational_permissions":op.choices(db,user,company_id,may_write),
+                    "whole_company":True,"people":[dict(r) for r in db.execute("SELECT id,name,identifier,admitted,dismissed FROM employee WHERE company_id=? ORDER BY name,id",(company_id,))]}
 
     @api.post("/people",status_code=201)
     def add_person(company_id:int,data:Employee,user=Depends(actor)):
@@ -74,6 +75,7 @@ def router(config, actor, _authorize=None):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True); person(db,company_id,employee_id)
+            op.require(db,user,company_id,op.TREAT)
             if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND start<=? AND end>=?",(employee_id,data.end.isoformat(),data.start.isoformat())).fetchone():
                 raise HTTPException(409,"Sobreposição de ocorrências: confira o período")
             rec=db.execute("INSERT INTO absence(employee_id,start,end,kind,reason,actor) VALUES (?,?,?,?,?,?)",
@@ -84,16 +86,19 @@ def router(config, actor, _authorize=None):
     def timecard(company_id:int,employee_id:int,month:MONTH,user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN")
-            c,_=scope(db,user,company_id); e=person(db,company_id,employee_id)
+            c,may_write=scope(db,user,company_id); e=person(db,company_id,employee_id)
             state,_,sha=card(db,c,e,month)
             saved=db.execute("SELECT id,sha256,actor,created_at FROM closing WHERE employee_id=? AND month=?",(employee_id,month)).fetchone()
-            return {"card":state,"sha256":sha,"closing":dict(saved) if saved else None}
+            return {"card":state,"sha256":sha,"closing":dict(saved) if saved else None,
+                    "can_close":op.choices(db,user,company_id,may_write)[op.CLOSE]}
 
     @api.post("/people/{employee_id}/close",status_code=201)
     def close(company_id:int,employee_id:int,data:Closing,user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
-            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            c,_=scope(db,user,company_id,True)
+            op.require(db,user,company_id,op.CLOSE)
+            e=person(db,company_id,employee_id)
             state,serial,sha=card(db,c,e,data.month)
             if data.expected_hash!=sha:
                 raise HTTPException(409,"O cartão mudou. Atualize a conferência.")

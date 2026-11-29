@@ -18,7 +18,8 @@ const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Col
 const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",running:"Em execução",done:"Concluída",failed:"Falhou"};
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
-const canWrite=computed(()=>selected.value?.can_write===true);
+const canReceive=computed(()=>selected.value?.can_receive===true);
+const canReview=computed(()=>selected.value?.can_review===true);
 async function api(path, options={}, format="json") {
   const headers=new Headers(options.headers);
   const method=(options.method||"GET").toUpperCase();
@@ -95,11 +96,11 @@ const upload=safe(async()=>{
   await load();
   status.value=r.inserted+" novas marcações, "+r.duplicates+" repetidas.";
 });
-function startReview(nsr,decision){review.value={nsr,decision};reason.value="";}
+function startReview(nsr,decision){if(!canReview.value)return;review.value={nsr,decision};reason.value="";}
 const submitReview=safe(async()=>{
   const base=root();
   const entry=review.value;
-  if(!entry||reason.value.trim().length<3)return;
+  if(!canReview.value||!entry||reason.value.trim().length<3)return;
   await api(base+"/marks/"+entry.nsr+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision:entry.decision,reason:reason.value.trim()})});
   if(base!==root())return;
   review.value=null;
@@ -163,21 +164,21 @@ onMounted(safe(async()=>{
       <div v-if="deviceId" class="content">
         <section v-if="view==='marks'" aria-label="Marcações">
           <h2>Marcações</h2>
-          <form v-if="review" @submit.prevent="submitReview">
+          <form v-if="canReview && review" @submit.prevent="submitReview">
             <label>Justificativa para NSR {{review.nsr}}<input v-model="reason" minlength="3" maxlength="500" required></label>
             <button class="primary">Registrar {{labels[review.decision].toLowerCase()}}</button><button type="button" @click="review=null">Cancelar</button>
           </form>
           <div class="table"><table><thead><tr><th>NSR</th><th>Trabalhador</th><th>Data e hora</th><th>Tratamento</th><th>Ação</th></tr></thead>
-            <tbody><tr v-for="m in marks" :key="m.nsr"><td>{{m.nsr}}</td><td>{{m.worker}}</td><td>{{m.occurred_at}}</td><td>{{labels[m.decision]||"A revisar"}}</td><td class="actions"><button v-if="canWrite" v-for="decision in ['accept','ignore']" :key="decision" @click="startReview(m.nsr,decision)">{{labels[decision]}}</button></td></tr>
+            <tbody><tr v-for="m in marks" :key="m.nsr"><td>{{m.nsr}}</td><td>{{m.worker}}</td><td>{{m.occurred_at}}</td><td>{{labels[m.decision]||"A revisar"}}</td><td class="actions"><button v-if="canReview" v-for="decision in ['accept','ignore']" :key="decision" @click="startReview(m.nsr,decision)">{{labels[decision]}}</button></td></tr>
             <tr v-if="!marks.length"><td colspan="5">Nenhuma marcação nesta seleção.</td></tr></tbody></table></div>
           <button v-if="next!==null" @click="loadNext">Próxima página</button>
         </section>
         <section v-else-if="view==='files'" aria-label="Arquivos AFD"><h2>Arquivos AFD</h2>
-          <form v-if="canWrite" :key="deviceId" @submit.prevent="upload"><label>Arquivo AFD original <input type="file" required @change="file=$event.target.files[0]"></label><button class="primary">Importar</button></form>
+          <form v-if="canReceive" :key="deviceId" @submit.prevent="upload"><label>Arquivo AFD original <input type="file" required @change="file=$event.target.files[0]"></label><button class="primary">Importar</button></form>
           <p v-if="!files.length">Nenhum AFD nesta seleção.</p><ul v-else><li v-for="f in files" :key="f.id+f.origin"><a :href="'/api/v1'+root()+'/afd/'+f.id">{{f.origin==="upload"?"Original enviado":"Texto do conector"}}: {{f.filename}} · {{f.sha256.slice(0,12)}}</a></li></ul>
         </section>
         <RepBridge v-else-if="view==='bridge' && wholeCompany" :key="companyId+'-'+deviceId" :api="api" :device="deviceId" :company="companyId" :name="selected?.name"/>
-        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="selected?.receiver_enabled && selected?.paired && canWrite" class="primary" @click="collect">Solicitar coleta ao Conector</button><p>O Conector local envia marcações por HTTPS. Não é necessária nenhuma porta de entrada na rede do estabelecimento.</p><p v-if="selected">Recepção deste estabelecimento: {{selected.receiver_enabled?'habilitada':'não habilitada'}}.</p>
+        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="selected?.receiver_enabled && selected?.paired && canReceive" class="primary" @click="collect">Solicitar coleta ao Conector</button><p>O Conector local envia marcações por HTTPS. Não é necessária nenhuma porta de entrada na rede do estabelecimento.</p><p v-if="selected">Recepção deste estabelecimento: {{selected.receiver_enabled?'habilitada':'não habilitada'}}.</p>
           <p v-if="inbox.last_status">Último estado informado pelo Conector: {{inbox.last_status.state}} · {{inbox.last_status.received_at}} UTC. Não é teste de conexão em tempo real.</p><p v-else>Nenhum estado informado pelo Conector.</p>
           <h3>Últimas entregas aceitas</h3><ul v-if="inbox.deliveries.length"><li v-for="r in inbox.deliveries" :key="r.delivery_id"><a :href="'/api/v1'+root()+'/afd/'+r.afd_id">AFD recebido</a> · {{r.accepted_at}} UTC · SHA-256 {{r.sha256.slice(0,12)}}</li></ul><p v-else>Nenhuma entrega automática aceita para este equipamento.</p>
           <h3>Solicitações e histórico</h3><p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.notice" class="job-notice"> · Aviso: {{j.notice}}</span> <span v-if="j.error">· {{j.error}}</span></li></ul>
