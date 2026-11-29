@@ -76,7 +76,7 @@ class Shift:
             return None
 
 
-def distribute(shifts, plans, punches, event_for):
+def distribute(shifts, plans, punches, event_for, rotation_rests=()):
     """Attach once, or leave unallocated with a blocking issue, independently of scan order."""
     anchored={}
     problems={}
@@ -103,12 +103,16 @@ def distribute(shifts, plans, punches, event_for):
                 if event.zone!=shifts[key].timezone or not event.unique:
                     problems.setdefault(key,set()).add("Batida com fuso divergente ou hora local ambígua no turno")
                 continue
-            if not candidates and not anchor_for_day and (day_candidate or not windows.get(day)):
+            if (not candidates and not anchor_for_day and day not in rotation_rests
+                    and (day_candidate or not windows.get(day))):
                 anchored.setdefault(day,[]).append(item)
                 continue
             message=("Batida disputa duas janelas de jornada; atribuição não efetuada" if candidates else
+                     "Batida em folga da escala 12×36; atribuição não efetuada" if day in rotation_rests else
                      "Batida fora da janela do turno; atribuição não efetuada")
-            affected=set(candidates) or set(windows.get(day,()))
+            # An unrelated punch later on a rotation rest day is a pending civil-day
+            # record, not reason to invalidate the already-paired previous plantão.
+            affected=set(candidates) or (set() if day in rotation_rests else set(windows.get(day,())))
             for key in affected | {day}:
                 problems.setdefault(key,set()).add(message)
             # For display/audit only; never hand this record to an adjacent day's calculator.

@@ -143,7 +143,7 @@ def calc(times, punches, t_in, t_out):
 
 def card(db, company, employee, month):
     import hashlib
-    from .scheduling import week_window, resolve, notice_plan
+    from .scheduling import ROTATION, week_window, resolve, notice_plan, rotation_works
     from .overnight import Shift, from_punch, distribute, tally, now_utc
     from .organization import holidays_for
     from .manual import active_marks
@@ -159,7 +159,7 @@ def card(db, company, employee, month):
     schedules = list(db.execute("""SELECT s.*,x.mode,x.parameters FROM fixed_schedule s
         LEFT JOIN schedule_extension x ON x.schedule_id=s.id WHERE employee_id=? AND effective<=?
         ORDER BY effective""",(eid,date.fromordinal(min(date.max.toordinal(),next_edge+1)).isoformat())))
-    night_enabled = any(r["mode"]=="overnight" for r in schedules)
+    night_enabled = any(r["mode"] in ("overnight", ROTATION) for r in schedules)
     pad = 2 if night_enabled else 0
     edge_lo = date.fromordinal(max(1,prev_edge-pad)).isoformat()
     edge_hi = date.fromordinal(min(date.max.toordinal(),next_edge+pad)).isoformat()
@@ -185,29 +185,37 @@ def card(db, company, employee, month):
         marks[mark["local_day"]].append((mark["time"],0,mark["id"],mark["timezone"],"manual"))
         if night_enabled:
             events[("manual",0,mark["id"])]=from_punch(mark["occurred_at"],mark["timezone"],True)
-    records = [(r,{x["weekday"]:x for x in json.loads(r["days"])}) for r in schedules]
+    records = [(r,{x["weekday"]:x for x in json.loads(r["days"])}, json.loads(r["parameters"] or "{}")) for r in schedules]
     schedule_by_day = {}
     turns, night_issues, unassigned = {}, {}, {}
     plans={}
+    rotation_rests=set()
     for ordinal in range(date.fromisoformat(edge_lo).toordinal(),date.fromisoformat(edge_hi).toordinal()+1):
         d=date.fromordinal(ordinal)
         key=d.isoformat()
-        pair=next(((r,ds) for r,ds in reversed(records) if r["effective"]<=key),None)
+        pair=next((record for record in reversed(records) if record[0]["effective"]<=key),None)
         if not pair:
             continue
-        row,pattern=pair
-        schedule_by_day[key]=(row,{w:v["times"] for w,v in pattern.items()})
+        row,pattern,params=pair
+        schedule_by_day[key]=(row,{w:v["times"] for w,v in pattern.items()},params)
         entry=pattern.get(d.isoweekday())
-        if not entry or key < employee["admitted"] or employee["dismissed"] and key>employee["dismissed"]:
+        if key < employee["admitted"] or employee["dismissed"] and key>employee["dismissed"]:
             continue
-        if row["mode"]=="overnight":
-            params=json.loads(row["parameters"])
+        if row["mode"]==ROTATION:
+            if rotation_works(d,params):
+                entry=params["rotation"]
+            else:
+                rotation_rests.add(key)
+                continue
+        if not entry:
+            continue
+        if row["mode"] in ("overnight",ROTATION):
             turns[key]=Shift(d,entry["times"],entry["offsets"],params["timezone"],params["margin"])
         else:
             plans[key]=entry["times"]
     checked_at = now_utc() if turns else None
-    if turns:
-        assigned,night_issues,unassigned=distribute(turns,plans,marks,event_for)
+    if turns or rotation_rests:
+        assigned,night_issues,unassigned=distribute(turns,plans,marks,event_for,rotation_rests)
         marks=defaultdict(list,assigned)
         offsets=defaultdict(set)
         for key,values in marks.items():
@@ -217,7 +225,7 @@ def card(db, company, employee, month):
     for key in marks:
         weeks[week_window(date.fromisoformat(key))[0]].append(key)
     notice = db.execute("SELECT * FROM schedule_notice WHERE employee_id=?", (eid,)).fetchone()
-    extended = night_report = False
+    extended = night_report = rotation_report = False
     holidays = holidays_for(db,company["id"],eid,edge_lo,edge_hi)
     absences = list(db.execute("SELECT * FROM absence WHERE employee_id=? AND start<=? AND end>=? ORDER BY id", (eid,edge_hi,edge_lo)))
     def absence_on(key):
@@ -249,12 +257,16 @@ def card(db, company, employee, month):
             issues_today.append("Fusos distintos no mesmo dia")
         if s not in turns and len(set(times))!=len(times):
             issues_today.append("Horários coincidentes: conferir origem")
-        row, pattern = rules if rules else ({}, {})
+        row, pattern, params = rules if rules else ({}, {}, {})
         plan = pattern.get(d.isoweekday(),[]) if active and s not in holidays else []
         label = holidays.get(s) or ("Jornada" if plan else "Folga")
         mode = row["mode"] if rules else None
         has_notice = bool(notice and notice["start"]<=s and active)
         detail = {}
+        if mode==ROTATION:
+            rotation_report=True
+            detail["rotation_anchor"]=params["anchor"]
+            detail["rotation_day"]="plantao" if s in turns else "folga" if s in rotation_rests else "fora_do_vinculo"
         if s in unassigned or s in night_issues or mode=="overnight":
             night_report=True
             issues_today.extend(sorted(night_issues.get(s,())))
@@ -266,9 +278,12 @@ def card(db, company, employee, month):
             refs=[punch_ref(item,True) for item in actual]
             nominal=shift.nominal
             expected=sum(b-a for a,b in zip(nominal[::2],nominal[1::2])) if s not in holidays else 0
-            label=holidays.get(s) or ("Turno com virada" if shift.offsets[-1] else "Jornada")
+            label=holidays.get(s) or ("Plantão · escala 12×36" if mode==ROTATION else "Turno com virada" if shift.offsets[-1] else "Jornada")
             next_day=date.fromordinal(d.toordinal()+1).isoformat() if d<date.max else None
             disabled=bool(issues_today)
+            if mode==ROTATION and s in holidays:
+                issues_today.append("Plantão 12×36 em feriado; revisar a regra aplicável antes de apurar")
+                disabled=True
             if shift.offsets[-1] and (not next_day or
                     (employee["dismissed"] and employee["dismissed"]<next_day) or
                     next_day in holidays or (next_day and absence_on(next_day)) or
@@ -276,10 +291,12 @@ def card(db, company, employee, month):
                 issues_today.append("Turno cruza data com término ou ocorrência; não apurar automaticamente")
                 disabled=True
             if has_notice:
-                issues_today.append("Aviso prévio em turno com virada; não apurar automaticamente")
+                shift_label="plantão 12×36" if mode==ROTATION else "turno com virada"
+                issues_today.append(f"Aviso prévio em {shift_label}; não apurar automaticamente")
                 disabled=True
             if absence:
-                issues_today.append("Ocorrência no turno com virada; não apurar automaticamente")
+                shift_label="plantão 12×36" if mode==ROTATION else "turno com virada"
+                issues_today.append(f"Ocorrência no {shift_label}; não apurar automaticamente")
                 disabled=True
             result,checks=tally(shift,[event_for(item) for item in actual],row["tolerance_in"],row["tolerance_out"],
                                 expected=expected,disabled=disabled,reference=s not in holidays,checked_at=checked_at)
@@ -295,12 +312,14 @@ def card(db, company, employee, month):
             detail["regime"] = mode or "fixed"
             if active and mode:
                 week_keys=weeks[week_window(d)[0]] if mode=="day_worker" else []
-                next_effective=next((r["effective"] for r,_ in records if r["effective"]>row["effective"]),None)
+                next_effective=next((r["effective"] for r,_,_ in records if r["effective"]>row["effective"]),None)
                 candidates=[key for key in week_keys if employee["admitted"]<=key and
                             (not employee["dismissed"] or key<=employee["dismissed"]) and
                             row["effective"]<=key and (not next_effective or key<next_effective)]
-                plan, rule_label=resolve(d,mode,json.loads(row["parameters"]),pattern,bool(times),len(candidates))
-                if rule_label:
+                plan, rule_label=resolve(d,mode,params,pattern,bool(times),len(candidates))
+                if mode==ROTATION:
+                    label=holidays.get(s) or "Folga · escala 12×36"
+                elif rule_label:
                     label=rule_label
                     if mode=="day_worker" and any(len(marks[key])%2 or len(offsets[key])>1 or
                             len({t[3] for t in marks[key]})>1 or
@@ -342,6 +361,8 @@ def card(db, company, employee, month):
             result.update(balance=max(result["balance"],0),late=0,early=0)
         if result["inconsistent"] or ((mode or has_notice) and len(times)%2):
             issues_today.append("Quantidade ímpar de marcações")
+        if mode==ROTATION and s in unassigned:
+            result["inconsistent"]=True
         if s in allowances:
             detail["allowance"]=apply_allowance(result,allowances[s],blocked=bool(issues_today or has_notice or absence))
         if issues_today:
@@ -357,5 +378,7 @@ def card(db, company, employee, month):
         snapshot.update(version=3,scope="Conferência · jornadas por vigência com virada de dia")
     if allowances:
         snapshot.update(version=4,scope=snapshot["scope"]+" · abonos por dia")
+    if rotation_report:
+        snapshot.update(version=5,scope="Conferência · escala 12×36 por vigência"+(" · abonos por dia" if allowances else ""))
     serial=json.dumps(snapshot,sort_keys=True,ensure_ascii=False,separators=(",",":"))
     return snapshot,serial,hashlib.sha256(serial.encode()).hexdigest()

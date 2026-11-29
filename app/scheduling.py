@@ -12,8 +12,10 @@ from .db import connect
 from .timecard import Day, HM, Input, Schedule, TEXT, minute
 from .overnight import points
 
-class NightDay(Input):
-    weekday: int = Field(ge=1, le=7)
+ROTATION = "rotation_12x36"
+
+
+class CivilHours(Input):
     times: list[HM] = Field(min_length=2, max_length=4)
     offsets: list[Annotated[int,Field(strict=True,ge=0,le=1)]] = Field(min_length=2, max_length=4)
 
@@ -26,26 +28,44 @@ class NightDay(Input):
         return self
 
 
+class NightDay(CivilHours):
+    weekday: int = Field(ge=1, le=7)
+
+
 class AdvancedSchedule(Schedule):
-    mode: Literal["weekly", "monthly_rest", "day_worker", "overnight"]
-    days: list[Day | NightDay] = Field(min_length=1, max_length=7)
+    mode: Literal["weekly", "monthly_rest", "day_worker", "overnight", "rotation_12x36"]
+    days: list[Day | NightDay] = Field(default_factory=list, max_length=7)
     timezone: Annotated[str, StringConstraints(max_length=80)] | None = None
     margin: int | None = Field(default=None,ge=0,le=180)
     rest_weekday: int | None = Field(default=None, ge=1, le=7)
     rests: int | None = Field(default=None, ge=1, le=4)
     alternate: bool = False
     weekly_limit: int | None = Field(default=None, ge=1, le=7)
+    anchor: date | None = None
+    rotation: CivilHours | None = None
 
     @model_validator(mode="after")
     def coherent(self):
-        if self.mode=="overnight":
-            if (not self.timezone or self.margin is None or any(not isinstance(d,NightDay) for d in self.days)
-                    or not any(d.offsets[-1]==1 for d in self.days)):
-                raise ValueError("Turno com virada requer fuso, margem e indicação D/D+1 em todos os horários.")
+        if self.mode in ("overnight", ROTATION):
+            if not self.timezone or self.margin is None:
+                raise ValueError("O regime requer fuso IANA e margem de registro em minutos.")
             try:
                 ZoneInfo(self.timezone)
             except (ZoneInfoNotFoundError,ValueError):
                 raise ValueError("Fuso IANA inválido") from None
+        elif self.timezone is not None or self.margin is not None:
+            raise ValueError("Fuso e margem são exclusivos dos turnos com virada e da escala 12×36.")
+        if self.mode == ROTATION:
+            if self.days or self.anchor is None or self.anchor > self.effective or self.rotation is None:
+                raise ValueError("A escala 12×36 usa um plantão de referência na vigência ou anterior, sem grade semanal.")
+            turn = points(self.rotation.times,self.rotation.offsets)
+            if turn[-1]-turn[0] != 720:
+                raise ValueError("A primeira entrada e a última saída devem abranger 12 horas na escala 12×36.")
+        elif not self.days or self.anchor is not None or self.rotation is not None:
+            raise ValueError("Informe uma grade semanal sem parâmetros de escala 12×36.")
+        if self.mode=="overnight":
+            if any(not isinstance(d,NightDay) for d in self.days) or not any(d.offsets[-1]==1 for d in self.days):
+                raise ValueError("Turno com virada requer indicação D/D+1 em todos os horários e ao menos uma virada.")
             # Adjacent rules from different vigências are checked on actual dates at reconciliation.
             p={d.weekday:points(d.times,d.offsets) for d in self.days}
             days=sorted(p)
@@ -54,8 +74,8 @@ class AdvancedSchedule(Schedule):
                 distance=(nxt-current)%7 or 7
                 if p[current][-1]+self.margin >= distance*1440+p[nxt][0]-self.margin:
                     raise ValueError("Janelas de registro dos turnos se sobrepõem; diminua a margem ou ajuste a grade.")
-        elif self.timezone is not None or self.margin is not None or any(isinstance(d,NightDay) for d in self.days):
-            raise ValueError("Fuso, margem e indicação D/D+1 são exclusivos do modo com virada.")
+        elif any(isinstance(d,NightDay) for d in self.days):
+            raise ValueError("Indicação D/D+1 na grade semanal é exclusiva do modo com virada.")
         if self.mode == "monthly_rest":
             if self.rest_weekday not in {d.weekday for d in self.days} or self.rests is None:
                 raise ValueError("Selecione um dia previsto e a quantidade de folgas mensais.")
@@ -113,7 +133,7 @@ def mount(api, config, actor, scope, person):
                                               data.tolerance_in,data.tolerance_out,user["username"])).lastrowid
             except sqlite3.IntegrityError:
                 raise HTTPException(409,"Já existe jornada com essa vigência")
-            params = data.model_dump(include={"rest_weekday","rests","alternate","weekly_limit","timezone","margin"},exclude_none=True)
+            params = data.model_dump(mode="json",include={"rest_weekday","rests","alternate","weekly_limit","timezone","margin","anchor","rotation"},exclude_none=True)
             db.execute("INSERT INTO schedule_extension VALUES (?,?,?)",(key,data.mode,json.dumps(params)))
             return {"id":key}
 
@@ -154,6 +174,11 @@ def resolve(d, mode, params, pattern, has_marks, week_worked):
     if mode=="day_worker" and not has_marks and len(pattern)>params["weekly_limit"] and week_worked>=params["weekly_limit"]:
         return [],"Diarista: limite semanal atingido"
     return planned,None
+
+
+def rotation_works(d, params):
+    """A civil date never switches parity at the turn of a week or a month."""
+    return (d-date.fromisoformat(params["anchor"])).days % 2 == 0
 
 
 def notice_plan(n, s, plan):

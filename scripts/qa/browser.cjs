@@ -95,6 +95,7 @@ const assert = require("node:assert/strict");
   await require("../../tests/browser-timebank-carry.cjs")(page);
   await require("../../tests/browser-schedules.cjs")(page);
   await require("../../tests/browser-schedules.cjs").overnight(page);
+  await require("../../tests/browser-schedules.cjs").rotation(page);
   await require("../../tests/browser-organization.cjs")(page);
   await require("../../tests/browser-manual.cjs")(page);
   await require("../../tests/browser-rep.cjs")(page);

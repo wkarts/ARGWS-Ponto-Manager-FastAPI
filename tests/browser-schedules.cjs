@@ -76,3 +76,44 @@ module.exports.overnight = async function checkOvernight(page) {
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
   if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/jornadas-virada-mobile.png"});
 };
+
+module.exports.rotation = async function checkRotation(page) {
+  await page.setViewportSize({width:375,height:760});
+  await page.getByRole("button",{name:"Cartão de ponto",exact:true}).click();
+  await page.getByRole("button",{name:"Colaborador",exact:true}).click();
+  await page.getByLabel("Nome completo").fill("Plantão sintético");
+  await page.getByLabel("Identificador no AFD").fill("017777777776");
+  await page.getByLabel("Admissão").fill("2026-10-31");
+  await page.getByRole("button",{name:"Salvar",exact:true}).click();
+  await page.getByText("Cadastro salvo.",{exact:true}).waitFor();
+  await page.getByLabel("Competência").fill("2026-11");
+  await page.getByRole("button",{name:"Jornadas e avisos",exact:true}).click();
+  await page.getByLabel("Nome da regra").fill("Escala A");
+  await page.getByLabel("Válida a partir de").fill("2026-10-31");
+  await page.getByLabel("Regime",{exact:true}).selectOption("rotation_12x36");
+  await page.getByLabel("Data do plantão de referência").fill("2026-10-31");
+  assert.equal(await page.getByText("Grade da semana",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"Informar intervalo",exact:true}).click();
+  assert.equal(await page.getByLabel("Plantão saída 1",{exact:true}).inputValue(),"01:00");
+  assert.equal(await page.getByLabel("Plantão dia do horário 2").inputValue(),"1");
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
+  if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/escala-12x36-mobile.png"});
+  await page.getByRole("button",{name:"Salvar vigência"}).click();
+  await page.getByText("Registro salvo no vínculo.").waitFor();
+  await page.getByText("Consultar vigências e aviso",{exact:true}).click();
+  await page.getByText("2026-10-31 · Escala A · Escala 12×36",{exact:true}).click();
+  await page.getByText("Plantão de referência: 2026-10-31",{exact:false}).waitFor();
+  const seed=await page.request.post(new URL("/api/v1/devices/1/afd",page.url()).href,{
+    data:Buffer.from("0000960013311020261900017777777776\r\n0000960023011120260100017777777776\r\n0000960033011120260200017777777776\r\n0000960043011120260700017777777776\r\n"),
+    headers:{"Content-Type":"application/octet-stream","X-AFD-Filename":"plantao-teste.txt"}
+  });
+  assert.equal(seed.status(),201,await seed.text());
+  await page.getByRole("button",{name:"Cartão",exact:true}).click();
+  await page.getByLabel("Competência").fill("2026-10");
+  const row=page.getByRole("row").filter({hasText:"2026-11-01 07:00"});
+  await row.getByText("Plantão · escala 12×36",{exact:true}).waitFor();
+  assert.match(await row.textContent(),/2026-10-31.*11:00.*11:00.*0:00/);
+  await page.getByLabel("Competência").fill("2026-11");
+  await page.getByRole("row").filter({hasText:"2026-11-01"}).getByText("Folga · escala 12×36",{exact:true}).waitFor();
+  assert.equal(await page.getByText("2026-11-01 07:00",{exact:false}).count(),0);
+};
