@@ -2,6 +2,7 @@
 import { ref,onMounted,watch } from "vue";
 import Schedules from "./Schedules.vue";
 import TimeBank from "./TimeBank.vue";
+import BankBatch from "./BankBatch.vue";
 import Manual from "./Manual.vue";
 import Allowances from "./Allowances.vue";
 const p=defineProps({company:Number,api:Function}), list=ref([]), id=ref(""), edit=ref(false),data=ref(null), snapshot=ref(null), status=ref(""), busy=ref(false);
@@ -34,12 +35,13 @@ function printDoc(){window.print()}
 <span class="eyebrow">TRATAMENTO · CONFERÊNCIA</span><h1>Cartão de ponto</h1><p>Confira as horas previstas, trabalhadas e as pendências antes de fechar o mês de cada colaborador.</p>
 <section class="scope print-hide"><label>Colaborador<select v-model="id"><option v-if="!list.length" value="">Nenhum cadastro</option><option v-for="e in list" :key="e.id" :value="e.id">{{e.name}}</option></select></label>
 <label>Competência<input v-model="ym" type="month" required></label></section>
-<div class="cardtabs print-hide"><button v-for="[k,t] in [['card','Cartão'],['bank','Banco de horas'],['manual','Ajustes de marcações'],['rules','Jornadas e avisos'],...(edit?[['person','Colaborador'],['schedule','Jornada fixa'],['holiday','Feriado'],['absence','Ausência / férias']]:[])]" :disabled="busy||(!id && ['bank','manual','schedule','absence','rules'].includes(k))" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></div>
+<div class="cardtabs print-hide"><button v-for="[k,t] in [['card','Cartão'],['bank','Banco de horas'],['bank-batch','Banco por seleção'],['manual','Ajustes de marcações'],['rules','Jornadas e avisos'],...(edit?[['person','Colaborador'],['schedule','Jornada fixa'],['holiday','Feriado'],['absence','Ausência / férias']]:[])]" :disabled="busy||(!id && ['bank','manual','schedule','absence','rules'].includes(k))" :aria-pressed="tab===k" @click="tab=k">{{t}}</button></div>
 <p role="status">{{status}}</p>
 <div class="content"><TimeBank v-if="tab==='bank' && id && ym" :key="id+'-'+ym" :endpoint="url()+'/time-bank'" :month="ym" :api="p.api" :editable="edit" />
+<BankBatch v-else-if="tab==='bank-batch' && ym" :key="p.company+'-'+ym" :company="p.company" :month="ym" :people="list" :api="p.api" :editable="edit" />
 <Manual v-else-if="tab==='manual' && id && ym" :key="p.company+'-'+id+'-'+ym" :endpoint="url()" :month="ym" :api="p.api" :employee-name="list.find(x=>x.id===id)?.name" :editable="edit" @changed="load().catch(e=>status=e.message)" />
 <Schedules v-else-if="tab==='rules' && id" :key="p.company+'-'+id" :endpoint="url()" :api="p.api" :editable="edit" @changed="load().catch(e=>status=e.message)"/>
-<form v-else-if="!['card','bank','manual'].includes(tab)" @submit.prevent="save">
+<form v-else-if="!['card','bank','bank-batch','manual'].includes(tab)" @submit.prevent="save">
 <template v-if="tab==='person'"><label>Nome completo<input v-model="fields.name" required maxlength="120"></label><label>Identificador no AFD<input v-model="fields.identifier" required pattern="[0-9]{11,12}" inputmode="numeric"></label><label>Admissão<input type="date" v-model="fields.admitted" required></label></template>
 <template v-if="tab==='schedule'"><label>Nome da jornada<input v-model="fields.jname" required></label><label>Início da vigência<input type="date" v-model="fields.effective" required></label><label>Pares diurnos separados por vírgula<input v-model="fields.times" required></label><fieldset><legend>Dias com a mesma jornada</legend><label v-for="(w,i) in ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']"><input type="checkbox" v-model="fields.week" :value="i+1">{{w}}</label></fieldset><label>Tolerância de entrada (min)<input type="number" min="0" max="120" v-model.number="fields.tIn"></label><label>Tolerância de saída (min)<input type="number" min="0" max="120" v-model.number="fields.tOut"></label></template>
 <template v-if="tab==='holiday'"><label>Nome do feriado da empresa<input v-model="fields.hname" required></label><label>Data<input type="date" v-model="fields.hday" required></label></template>

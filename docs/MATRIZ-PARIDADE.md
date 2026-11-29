@@ -88,3 +88,8 @@ produto não substituídas pelos testes:** catálogo amplo de ocorrências e
 combinações, políticas configuráveis de vencimento/aprovação, gestão central
 de sessões/MFA/SSO, fila genérica de integrações, saídas completas de relatórios
 gerados e migração integral de cadastros, vigências, tratamentos e saldos.
+
+O processamento coletivo demonstrado no desktop em `banco_horas_processar_periodo`
+tem um recorte web em [Banco por seleção](BANCO-HORAS.md#conciliação-por-seleção)
+com prévia, aprovação e recibo por empresa/vínculo. Não replica a exclusão
+ampla do original nem grava complemento de folha ou gera sincronização genérica.

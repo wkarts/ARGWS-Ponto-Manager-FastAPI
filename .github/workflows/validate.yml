@@ -61,6 +61,17 @@ jobs:
         run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
       - name: Instalar a imagem em stack efêmera, provar HTTPS e reinício persistente
         run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
+      - name: Provar montagem real dos anexos develop e main, sem publicar
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        run: |
+          set -euo pipefail
+          for channel in develop main; do
+            trial=$(mktemp -d "$RUNNER_TEMP/release-dry-$channel-XXXXXX")
+            ln "$RUNNER_TEMP/handoff/image.tar" "$trial/image.tar"
+            cp "$RUNNER_TEMP/handoff/SHA256SUMS" "$trial/SHA256SUMS"
+            env -u GH_TOKEN -u GITHUB_TOKEN GITHUB_REF_NAME="$channel" bash scripts/pack/prepare-release.sh "$trial"
+            rm -rf -- "$trial"
+          done
       - name: Guardar os mesmos bytes, somente para release desta execução
         if: inputs.handoff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

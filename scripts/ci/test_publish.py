@@ -1,12 +1,20 @@
 """Executa o publicador real contra um registry/API simulados, sem rede nem credenciais."""
 import hashlib
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shutil
 import subprocess
 
 import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "release_assets", Path(__file__).parents[1] / "pack/release_assets.py"
+)
+assert spec and spec.loader
+packaging = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(packaging)
 
 
 MOCK = '''#!/usr/bin/env python3
@@ -32,14 +40,31 @@ if pathlib.Path(sys.argv[0]).name == "gh":
         elif url.endswith("/git/refs"):
             state["tags"] = [{"ref": "refs/tags/" + tag, "object":{"type":"commit","sha":sha}}]
             save()
-        elif "/releases/tags/" in url:
-            if "release" not in state: not_found("HTTP 404")
-            print(json.dumps(state["release"]))
+        elif url.endswith("/releases"):
+            print(json.dumps([state["release"]] if "release" in state else []))
+        elif url.endswith("/releases/42/assets"):
+            print(json.dumps(state.get("assets", [])))
         else: raise AssertionError(args)
     elif args[:2] == ["release", "create"]:
-        assert "release" not in state
-        state["release"] = {"tag_name":tag, "draft":False, "prerelease":"--prerelease" in args,
+        assert "release" not in state and not any(x.startswith("--latest") for x in args)
+        state["release"] = {"id":42, "tag_name":tag, "draft":"--draft" in args, "prerelease":"--prerelease" in args,
                             "body":pathlib.Path(args[args.index("--notes-file")+1]).read_text()}
+        save()
+    elif args[:2] == ["release", "upload"]:
+        import hashlib
+        asset = pathlib.Path(args[3])
+        assert args[2] == tag and "--clobber" not in args
+        assert state["release"]["draft"] is True
+        assert not any(a["name"] == asset.name for a in state.get("assets", []))
+        state.setdefault("assets", []).append({
+            "name":asset.name, "state":"uploaded",
+            "digest":"sha256:"+hashlib.sha256(asset.read_bytes()).hexdigest(),
+        })
+        save()
+    elif args[:2] == ["release", "edit"]:
+        assert "--draft=false" in args and len(state.get("assets", [])) == 3
+        assert ("--latest=false" in args if state["release"]["prerelease"] else "--latest" in args)
+        state["release"]["draft"] = False
         save()
     else: raise AssertionError(args)
 else:
@@ -74,7 +99,9 @@ def test_publish_and_recover_without_overwriting(tmp_path, branch, version, alia
     if not shutil.which("bash") or not shutil.which("jq") or os.name == "nt":
         pytest.skip("Requires Linux CI tools: bash+jq")
     state = tmp_path / "state.json"
-    state.write_text(json.dumps({"input": "validated manifest"}))
+    image_id = "sha256:" + "d" * 64
+    raw = json.dumps({"config": {"digest": image_id}, "layers": []})
+    state.write_text(json.dumps({"input": raw}))
     for command in ("gh", "skopeo"):
         exe = tmp_path / command
         exe.write_text(MOCK)
@@ -90,6 +117,12 @@ def test_publish_and_recover_without_overwriting(tmp_path, branch, version, alia
     h = hashlib.sha256((handoff / "image.tar").read_bytes()).hexdigest()
     (handoff / "SHA256SUMS").write_text(f"{h}  image.tar\n")
 
+    packed_source = tmp_path / "packed"
+    packed_source.mkdir()
+    (packed_source / ".env.example").write_text("PONTO_WEB_BOOTSTRAP_TOKEN=\n")
+    packaging.package(packed_source, handoff / "release-assets", branch, version, sha,
+                      "sha256:" + hashlib.sha256(raw.encode()).hexdigest(), image_id)
+
     def run(expect=True):
         r = subprocess.run(["bash", Path(__file__).with_name("publish.sh"), handoff], env=env, capture_output=True)
         assert (r.returncode == 0) == expect, r.stderr.decode()
@@ -97,16 +130,38 @@ def test_publish_and_recover_without_overwriting(tmp_path, branch, version, alia
     remote = "docker://ghcr.io/fixture/test:"
     run()
     previous = json.loads(state.read_text())
-    assert previous[remote + alias] == previous[remote + version] == "validated manifest"
+    assert previous[remote + alias] == previous[remote + version] == raw
     assert previous["release"]["prerelease"] == (alias == "develop")
     assert remote + ("latest" if alias == "develop" else "develop") not in previous
-    # Completar nova tentativa só com o digest confirmado no recibo anterior.
-    previous["input"] = "rebuild with drift"
-    state.write_text(json.dumps(previous))
+    assert previous["release"]["draft"] is False
+    profile = "homologacao" if alias == "develop" else "producao"
+    assert {asset["name"] for asset in previous["assets"]} == set(packaging.names(branch, version))
+    assert all(f"-{profile}-" in asset["name"] for asset in previous["assets"])
     run()
-    assert json.loads(state.read_text())[remote + alias] == "validated manifest"
-    # Sem recibo, uma versão de bytes diferentes deve falhar sem sobrescrever.
-    del previous["release"]
+    assert json.loads(state.read_text()) == previous
+    # Retomar um draft incompleto reutiliza anexos existentes sem regravá-los.
+    partial = json.loads(json.dumps(previous))
+    partial["assets"].pop()
+    partial["release"]["draft"] = True
+    state.write_text(json.dumps(partial))
+    run()
+    assert json.loads(state.read_text()) == previous
+    # Artefato removido após a publicação exige decisão humana; nunca auto-repara.
+    missing = json.loads(json.dumps(previous))
+    missing["assets"].pop()
+    state.write_text(json.dumps(missing))
+    run(False)
+    assert json.loads(state.read_text()) == missing
+    state.write_text(json.dumps(previous))
+    wrong_asset = previous["assets"][0]
+    original_digest = wrong_asset["digest"]
+    wrong_asset["digest"] = "sha256:" + "0" * 64
+    state.write_text(json.dumps(previous))
+    run(False)
+    assert json.loads(state.read_text()) == previous
+    wrong_asset["digest"] = original_digest
+    # A reconstrução divergente nunca recebe os mesmos nomes de release.
+    previous["input"] = json.dumps({"config": {"digest": image_id}, "drift": True})
     state.write_text(json.dumps(previous))
     run(False)
     assert json.loads(state.read_text()) == previous

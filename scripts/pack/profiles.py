@@ -10,9 +10,11 @@ PROFILES = {
 }
 
 
-def generate(template: str, dest: Path, profile: str, tag: str, digest: str, repo: str) -> None:
+def generate(template: str, dest: Path, profile: str, tag: str, digest: str, repo: str, release: bool = False) -> None:
     suffix, port, title, channel = PROFILES[profile]
-    if not re.fullmatch(r"ponto-manager-local:pr-[0-9]+-[a-f0-9]{40}", tag):
+    tag_pattern = (r"ponto-manager-local:v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9a-zA-Z.-]+)?"
+                   if release else r"ponto-manager-local:pr-[0-9]+-[a-f0-9]{40}")
+    if not re.fullmatch(tag_pattern, tag):
         raise ValueError("Tag local inesperada.")
     if not re.fullmatch(r"[a-f0-9]{64}", digest):
         raise ValueError("Informe SHA-256 de manifesto, sem prefixo.")
@@ -31,6 +33,8 @@ def generate(template: str, dest: Path, profile: str, tag: str, digest: str, rep
         raise ValueError("O modelo precisa declarar uma única imagem compartilhada.")
     (dest / online_name).write_text(rendered, encoding="utf-8")
     (dest / "compose.offline.yaml").write_text(offline, encoding="utf-8")
+    digest_note = ("# Manifesto vinculado ao release. Confira o recibo antes de puxar."
+                   if release else "# PR sem publicação no registry. Use compose.offline.yaml e load-offline.sh.")
     (dest / ".env.example").write_text(
         f"""# Parâmetros do pacote {title}. Copie para .env e proteja com chmod 0600.
 # Sem credenciais. Crie o token de setup por arquivo no host do Docker.
@@ -43,8 +47,7 @@ PONTO_WEB_BOOTSTRAP_TOKEN=
 PONTO_WEB_BOOTSTRAP_ORIGIN=
 PONTO_WEB_PROXY_IPS=127.0.0.1
 
-# Metadados OCI de referência. NÃO há promessa de que esse digest exista
-# no registry. Para este pacote PR, use compose.offline.yaml e load-offline.sh.
+{digest_note}
 PONTO_WEB_IMAGE_REPO={repo}
 PONTO_WEB_IMAGE_SHA256={digest}
 
@@ -56,6 +59,15 @@ PONTO_OBJECT_TRANSFER_DIR=./backup-transfer-{suffix}
 """,
         encoding="utf-8",
     )
+    if release:
+        channel = "Pré-release de develop" if profile == "homologacao" else "Release estável de main"
+        (dest / "PERFIL.md").write_text(
+            f"# Ponto Manager Web: {title}\n\n**{channel}.** Validado para o canal publicado.\n\n"
+            "Confira VERSAO, REVISAO e IMAGE-MANIFEST-SHA256 e siga LEIA-ME.md. "
+            "A imagem offline não precisa baixar dependências, iniciar worker ou resolver GHCR.\n",
+            encoding="utf-8",
+        )
+        return
     (dest / "PERFIL.md").write_text(
         f"""# Ponto Manager Web: {title}
 
@@ -84,5 +96,6 @@ if __name__ == "__main__":
     p.add_argument("tag")
     p.add_argument("digest")
     p.add_argument("repo")
+    p.add_argument("--release", action="store_true")
     args = p.parse_args()
-    generate(Path("compose.image.yaml").read_text(encoding="utf-8"), args.dest, args.profile, args.tag, args.digest, args.repo)
+    generate(Path("compose.image.yaml").read_text(encoding="utf-8"), args.dest, args.profile, args.tag, args.digest, args.repo, args.release)

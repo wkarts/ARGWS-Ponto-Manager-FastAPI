@@ -5,8 +5,8 @@ Os workflows adaptam os papéis de CI e Release do ZIP Escriture para este **rep
 | Entrada | Resultado |
 | --- | --- |
 | PR com base em `develop` ou `main` | Checkout do merge de teste; build Vue, pytest, fluxo Chromium desktop/mobile com dados sintéticos, Compose e smoke HTTP na imagem. Sem permissão de escrita, secrets, release ou publicação GHCR. |
-| Push integrado em `develop` | Revalida o SHA real; cria pré-release GitHub e publica a versão e o alias `develop` no GHCR. Nunca toca em `latest`. |
-| Push em `main` | Só prossegue se o SHA for o merge de uma PR `develop → main` **do mesmo repositório** com merge confirmado por uma pessoa. O resumo registra número da PR, autor do merge e SHA. Revalida, cria release estável e promove `latest`. Push direto não publica. |
+| Push integrado em `develop` | Revalida o SHA real; cria pré-release GitHub com pacote offline de homologação e publica a versão e o alias `develop` no GHCR. Nunca toca em `latest`. |
+| Push em `main` | Só prossegue se o SHA for o merge de uma PR `develop → main` **do mesmo repositório** com merge confirmado por uma pessoa. O resumo registra número da PR, autor do merge e SHA. Revalida, cria release estável com pacote offline de produção e promove `latest`. Push direto não publica. |
 | Feature ou tag isolada | Não publica. Não há gatilho manual com destino arbitrário. |
 
 ## Preparação no GitHub
@@ -17,11 +17,26 @@ A aplicação precisa estar na raiz de seu próprio repositório: `frontend/`, `
 
 `VERSION` contém o piso da linha (inicial: `0.1.0`), não um contador por execução. A primeira estável assume o piso; depois, o workflow incrementa o patch da maior tag estável ancestral, respeitando um novo piso quando se decide uma nova linha. As tags Git gerenciadas são leves e começam por `v`; as tags da imagem são a versão **sem v**. Em `develop`, o sufixo `-dev.N.gSHA12` usa a altura de primeiro pai e a revisão, não o número de tentativa. A linha da pré-release enxerga somente tags estáveis já no histórico de `develop`; integre o histórico de volta para refletir a nova estável. Nunca reescreva o histórico ou recicle uma tag. O workflow não altera a versão do package.json.
 
-O nome da imagem é `ghcr.io/<owner>/<repositório>` em minúsculas. A imagem construída é serializada em OCI, recarregada e exercitada sem rede externa (probe HTTP, JS e assets servidos). Na release, um artefato interno do mesmo run leva o arquivo e SHA-256 até o job autorizado; esse job não reconstrói o container, verifica rótulos/revisão/versão e publica com preservação de digest. O recibo da release contém a referência `ghcr.io/...@sha256:...`, recomendada para implantação/reversão. Os aliases são movidos apenas após conferência da release e do HEAD do canal. A mesma imagem executa a API ou o worker, conforme o comando do Compose.
+O nome da imagem é `ghcr.io/<owner>/<repositório>` em minúsculas. A imagem construída é serializada em OCI, recarregada e exercitada sem rede externa (probe HTTP, JS e assets servidos). Na release, um artefato interno do mesmo run leva o arquivo e SHA-256 até o job autorizado; esse job não reconstrói o container, verifica rótulos/revisão/versão e publica com preservação de digest. O recibo da release contém a referência `ghcr.io/...@sha256:...`, recomendada para implantação/reversão. Os aliases são movidos apenas depois de verificar anexos, release publicada e HEAD do canal. A mesma imagem executa a API ou o worker, conforme o comando do Compose.
+
+## Anexos de release por canal
+
+Na página **Releases**, a pré-release de `develop` terá somente o ZIP de homologação;
+o release estável de `main` terá somente o ZIP de produção. Cada um é acompanhado
+por `-MANIFEST.json` e `-SHA256SUMS` no mesmo canal. O manifesto registra o
+commit, versão, perfil, digest OCI, ID Docker e hash do ZIP; o conteúdo pronto
+para instalação inclui Compose offline, Compose por digest, `.env.example` sem
+segredos, imagem Docker e documentação. O MinIO continua opcional e seu binário
+não faz parte do ZIP. A prova de boot usa o próprio pacote, em Docker descartável.
+
+O ZIP usa os bytes da imagem OCI validada, sem recompilar o aplicativo. Um release
+novo fica em **rascunho** até que os três anexos estejam presentes com os hashes
+certos. Nenhum anexo existente é sobrescrito. Os dois artefatos de uma PR não são
+esses anexos publicados e não carregam uma aprovação de produção.
 
 ## Falhas e novas tentativas
 
-Prefira **Re-run failed jobs** para retomar uma publicação parcial usando o OCI original (retenção: sete dias). Tags de outro commit, revisões desatualizadas ou digests conflitantes interrompem a publicação. Uma release finalizada pode ser conferida de novo: o recibo vincula SHA e digest, evitando sobrescrever a versão mesmo se uma reconstrução gerar bytes diferentes. A gravação do pacote, da release e do alias ocorre em serviços separados, sem atomicidade; depois de erro, confira a etapa e o recibo. Não apague tags para forçar uma correção: faça outra PR. A publicação no GitHub só pode ser comprovada por uma execução real depois da instalação dos arquivos.
+Prefira **Re-run failed jobs** para retomar uma publicação parcial usando o OCI original (retenção: sete dias). Tags de outro commit, revisões desatualizadas ou digests conflitantes interrompem a publicação. Uma release finalizada pode ser conferida de novo com os mesmos bytes. Se a reconstrução mudar o digest ou um anexo já existir com hash diferente, falhe sem substituir; retome com o OCI original e confira o inventário antes de qualquer promoção. A gravação do pacote, da release e do alias ocorre em serviços separados, sem atomicidade; depois de erro, confira a etapa e o recibo. Não apague tags para forçar uma correção: faça outra PR. A publicação no GitHub só pode ser comprovada por uma execução real depois da instalação dos arquivos.
 
 ## Candidata pré-merge da PR #1
 
@@ -52,3 +67,8 @@ A criação/atualização **não forçada** dessa única branch é a autorizaç�
 O gate confere o SHA do evento/input, o SHA da ref, e a **PR #1 aberta, mesmo repo, de feat/ponto-web-fastapi para develop**. Exige mantenedor/admin inclusive ao reexecutar. Validação e smoke sem permissão de escrita; apenas o último job recebe `packages: write`, com conteúdo e PR somente leitura, e só copia os mesmos bytes OCI do artefato usando Skopeo. A permissão de Packages é por job, não uma ACL de tag: a restrição do alvo é também implementada no script e depende de revisão/proteção da ref. Apenas um run concorrente por candidata. Se a tag já existir com outro digest, falha, não a sobrescreve. O passo de instalação testa configuração por digest e, **sem registry público**, carrega o mesmo OCI no Docker local para provar stack image-only/UID, setup, reinício, persistência e worker isolado. O publicador reconfirma PR/ref antes da gravação e antes do recibo; registro e GitHub não são transacionais. Se o head mudar durante a cópia, um digest antigo pode existir sem recibo aprovado: não o implante.
 
 O recibo do run identifica commit e `imagem@sha256:…`. Só anuncie “disponível” depois de run bem-sucedido e pull pelo usuário/endpoint pretendido; pacote GHCR pode nascer privado. Não amplie a visibilidade automaticamente. Veja [instalação no Dockge/Portainer](INSTALAR.md).
+
+A montagem destes anexos roda em job separado sem permissões de escrita; o
+publicador recebe a imagem e o pacote já testados da mesma execução e revisa
+novamente o inventário. A PR também ensaia os dois pacotes de release com a
+imagem temporária, sem credenciais nem tentativa de chamar o publicador.

@@ -96,6 +96,7 @@ const assert = require("node:assert/strict");
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
   if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/banco-horas-mobile.png"});
   await require("../../tests/browser-timebank-carry.cjs")(page);
+  await require("../../tests/browser-bank-batch.cjs")(page);
   await require("../../tests/browser-schedules.cjs")(page);
   await require("../../tests/browser-schedules.cjs").overnight(page);
   await require("../../tests/browser-schedules.cjs").rotation(page);

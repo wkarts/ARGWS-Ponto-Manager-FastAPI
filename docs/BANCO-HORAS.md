@@ -25,3 +25,26 @@ Base: `/api/v1/companies/{company_id}/people/{employee_id}/time-bank`. Leitor po
 - `GET /history?month=YYYY-MM`: linhas automáticas substituídas e referência à auditoria. A preservação da linha completa vale para substituições feitas a partir desta versão; as anteriores continuam conforme os dados parciais que já existiam na auditoria. Não reconstitui original inacessível.
 
 A trilha é local ao SQLite, não uma assinatura digital ou depósito de auditoria externo. Faça backup e homologue com cópia e amostras conhecidas antes de tratar saldo histórico do sistema legado.
+
+## Conciliação por seleção
+
+Em **Cartão de ponto → Banco por seleção**, escolha até 10 vínculos da mesma
+empresa e duas datas da competência. A prévia compara somente automáticos
+atuais e propostos no recorte; o extrato individual mantém ajustes,
+compensações e valores acumulados de forma separada.
+
+O lote é atômico. Mudança após a revisão, dia em andamento, pendência,
+divergência do fechamento ou compensação que já esteja sem lastro ou perderia
+lastro (mesmo em data posterior ao recorte) impede gravar todos os vínculos.
+Substituir automáticos divergentes exige marcar a confirmação expressa e
+justificar. As linhas anteriores e sua autoria ficam no histórico individual.
+O recibo UUID autoriza somente a repetição exata da solicitação pelo mesmo
+operador; não cria novos lançamentos se a resposta se perder.
+
+Contrato: `POST /api/v1/companies/{id}/time-bank-batches/preview` com
+`month,start,end,employees`; confirme em `POST .../time-bank-batches` com
+`expected_hash,reason,replace,request_id`. Leitor geral da empresa pode
+conferir; operador da empresa/admin registra. Não apaga nem reprocessa
+lançamento em outra empresa ou fora da seleção, mesmo quando os dias coincidam
+com os do módulo desktop. Nenhuma cobrança, cálculo de folha ou acionamento
+do relógio.

@@ -15,3 +15,7 @@
 Cada pacote passa por validação própria do Compose e por boot com dados sintéticos em volume isolado do GitHub. A validação de imagem anterior ao empacotamento também comprova TLS, transporte AFD fictício, persistência após reinício e restauração SQLite em volume novo. O proxy, dados e chaves de bancada não entram na imagem ou nos pacotes.
 
 O identificador de imagem local, o SHA-256 do arquivo compactado e o digest do manifesto OCI no GHCR são valores diferentes. Este pacote não publica um digest no registro, não muda `:develop`/`:latest`, não cria GitHub Release e não inicia implantação. Artefatos de PR têm retenção limitada; guarde a cópia aprovada.
+
+## Pacotes de canal em Releases
+
+Fora da PR, abra **GitHub → Releases**: escolha o ZIP **homologação** na pré-release de develop, ou **produção** no release estável de main. Baixe também MANIFEST.json e SHA256SUMS do mesmo release e verifique com `sha256sum --check --strict *-SHA256SUMS` antes de extrair. No arquivo REVISAO dos anexos publicados, confira COMMIT_TESTADO e CANAL em vez de HEAD_PR/MERGE_TESTADO. O pacote ainda é de instalação manual: publicar não sobe nenhuma stack automaticamente.

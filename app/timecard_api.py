@@ -192,6 +192,8 @@ def router(config, actor, _authorize=None):
     reports.mount(api,config,actor,scope,person)
     from . import period_hours
     period_hours.mount(api,config,actor,scope,person)
+    from . import bank_batch
+    bank_batch.mount(api,config,actor,scope)
     from . import allowances
     allowances.mount(api,config,actor,scope,person)
     return api
