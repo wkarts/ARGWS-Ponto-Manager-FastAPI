@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from uuid import uuid4
@@ -52,6 +53,7 @@ def test_claim_concurrent_queue_unique_and_empty_replay(setup,now):
     ack=next(x for x in claimed if x.status_code==200)
     assert ack.headers["Cache-Control"]=="no-store"
     leased=ack.json()
+    assert leased["lease_expires_at"] == datetime.fromtimestamp(now.value+360,timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
     assert leased["command_id"] in ids and leased["operation"]=="collect_afd"
     assert queue(c).json()["id"]==leased["command_id"]
     response=result(c,token,leased)
@@ -83,6 +85,7 @@ def test_attempts_timeout_token_rotation_and_stale_completion(setup,now):
     assert result(c,token,first).status_code==409
     now.value+=commands.LEASE_SECONDS
     third=ask(c,token).json()
+    assert third["lease_expires_at"] == datetime.fromtimestamp(now.value+180,timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
     assert third["command_id"]==first_command and third["lease_token"]!=second["lease_token"]
     now.value+=commands.LEASE_SECONDS
     assert ask(c,token).status_code==204

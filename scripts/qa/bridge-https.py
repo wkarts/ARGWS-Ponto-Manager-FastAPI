@@ -54,6 +54,7 @@ def main():
                 req("POST",base+"/commands/claim",204,json={"rep_id":rid},**bearer)
                 cid=req("POST",f"/api/v1/devices/{did}/collect",202,json={},**admin)["id"]
                 claim=req("POST",base+"/commands/claim",200,json={"rep_id":rid},**bearer)
+                assert claim["lease_expires_at"].endswith("Z")
                 assert claim["command_id"]==cid and claim["operation"]=="collect_afd" and claim["rep_id"]==rid
                 packet={"rep_id":rid,"delivery_id":str(uuid4()),"filename":"fixture.txt",
                         "content_b64":base64.b64encode(source).decode(),"sha256":sha256(source).hexdigest()}

@@ -1,4 +1,5 @@
 """Fila ACL do site para o agente: somente collect_afd, por polling HTTPS."""
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -17,7 +18,7 @@ from .db import connect
 from .establishments import receiver_enabled
 from .push_receiver import PREFIX, _bearer, _establishment, _known_token, _pairs, _rep
 
-LEASE_SECONDS = 120
+LEASE_SECONDS = 360
 QUEUE_SECONDS = 900
 MAX_ATTEMPTS = 3
 BODY_LIMIT = 1024
@@ -142,7 +143,8 @@ def _claim(db,token,data,now):
     expiry=min(now+LEASE_SECONDS,row["deadline"])
     db.execute("""UPDATE connector_command SET state='running',lease_hash=?,lease_until=?,attempts=attempts+1 WHERE id=?""",
                (_lease_hash(lease),expiry,row["id"]))
-    return {"command_id":row["id"],"rep_id":rep_uid,"lease_token":str(lease),"operation":OPERATION}
+    return {"command_id":row["id"],"rep_id":rep_uid,"lease_token":str(lease),"operation":OPERATION,
+            "lease_expires_at":datetime.fromtimestamp(expiry,timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")}
 
 
 def _complete(db, token, command_id, data, now):
