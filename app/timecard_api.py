@@ -8,14 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from . import timebank
 from .db import connect
+from .establishments import authorize_company
 from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card, display_punch
 
 
-def router(config, actor, authorize):
+def router(config, actor, _authorize=None):
     api = APIRouter(prefix="/api/v1/companies/{company_id}")
 
     def scope(db, user, cid, write=False):
-        may_write=authorize(db, user, cid, write)
+        # Employee, REP, payroll-related records and reports are company-scoped, not device-scoped.
+        may_write=authorize_company(db, user, cid, write)
         c=db.execute("SELECT * FROM company WHERE id=?", (cid,)).fetchone()
         if not c:
             raise HTTPException(404,"Empresa indisponível")
@@ -30,8 +32,9 @@ def router(config, actor, authorize):
     @api.get("/people")
     def people(company_id:int,user=Depends(actor)):
         with connect(config.database) as db:
+            db.execute("BEGIN")
             _,may_write=scope(db,user,company_id)
-            return {"can_write":may_write,"people":[dict(r) for r in db.execute("SELECT id,name,identifier,admitted,dismissed FROM employee WHERE company_id=? ORDER BY name,id",(company_id,))]}
+            return {"can_write":may_write,"whole_company":True,"people":[dict(r) for r in db.execute("SELECT id,name,identifier,admitted,dismissed FROM employee WHERE company_id=? ORDER BY name,id",(company_id,))]}
 
     @api.post("/people",status_code=201)
     def add_person(company_id:int,data:Employee,user=Depends(actor)):
@@ -108,6 +111,7 @@ def router(config, actor, authorize):
     @api.get("/people/{employee_id}/closings/{closing_id}")
     def closed(company_id:int,employee_id:int,closing_id:int,user=Depends(actor)):
         with connect(config.database) as db:
+            db.execute("BEGIN")
             scope(db,user,company_id); person(db,company_id,employee_id)
             r=db.execute("SELECT id,snapshot,sha256,created_at,actor FROM closing WHERE employee_id=? AND id=?",(employee_id,closing_id)).fetchone()
             if not r: raise HTTPException(404,"Fechamento indisponível")
@@ -117,9 +121,12 @@ def router(config, actor, authorize):
     def closed_csv(company_id:int,employee_id:int,closing_id:int,user=Depends(actor)):
         saved=closed(company_id,employee_id,closing_id,user)
         stream=io.StringIO(newline=""); out=csv.writer(stream,delimiter=";")
-        out.writerow(["Data","Marcações","Previsto (min)","Trabalhado (min)","Saldo (min)","Extra (min)","Atraso (min)","Saída antecipada (min)"])
+        allowance_column=any("allowance" in row for row in saved["card"]["days"])
+        headline=["Data","Marcações","Previsto (min)","Trabalhado (min)","Saldo (min)","Extra (min)","Atraso (min)","Saída antecipada (min)"]
+        out.writerow([*headline,"Abonado (min)"] if allowance_column else headline)
         for d in saved["card"]["days"]:
-            out.writerow([d["day"]," / ".join(display_punch(p) for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))])
+            values=[d["day"]," / ".join(display_punch(p) for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))]
+            out.writerow([*values,d.get("allowance",{}).get("applied_minutes",0)] if allowance_column else values)
         return Response(stream.getvalue().encode("utf-8-sig"),media_type="text/csv",
                   headers={"Content-Disposition":f'attachment; filename="cartao-conferencia-{closing_id}.csv"'})
     @api.get("/people/{employee_id}/time-bank")
@@ -146,6 +153,7 @@ def router(config, actor, authorize):
     @api.get("/people/{employee_id}/time-bank/history")
     def bank_history(company_id:int,employee_id:int,month:MONTH,user=Depends(actor)):
         with connect(config.database) as db:
+            db.execute("BEGIN")
             scope(db,user,company_id); person(db,company_id,employee_id)
             return timebank.history(db,company_id,employee_id,month)
 
@@ -178,4 +186,6 @@ def router(config, actor, authorize):
     rep_export_api.mount(api,config,actor,scope,person)
     from . import reports
     reports.mount(api,config,actor,scope,person)
+    from . import allowances
+    allowances.mount(api,config,actor,scope,person)
     return api

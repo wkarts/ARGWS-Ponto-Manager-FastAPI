@@ -5,16 +5,17 @@ import sqlite3
 from fastapi import APIRouter, Depends, HTTPException
 
 from .db import connect
+from .establishments import authorize_company
 from .organization import Assign, CatalogChange, CatalogItem, ContextHoliday, HolidayChange, LINKS
 from .timecard import MONTH, month_range
 
 
-def organization_router(config, actor, authorize):
+def organization_router(config, actor, _authorize=None):
     api = APIRouter(prefix="/api/v1")
     base = "/companies/{company_id}/organization"
 
     def company(db, user, company_id, write=False):
-        can_write = authorize(db,user,company_id,write)
+        can_write = authorize_company(db,user,company_id,write)
         if not db.execute("SELECT 1 FROM company WHERE id=?", (company_id,)).fetchone():
             raise HTTPException(404, "Empresa indisponível")
         return can_write
@@ -48,8 +49,9 @@ def organization_router(config, actor, authorize):
     @api.get(base)
     def organization(company_id:int,user=Depends(actor)):
         with connect(config.database) as db:
+            db.execute("BEGIN")
             write = company(db,user,company_id)
-            return {"can_write": write, "can_write_global": bool(user["administrator"]),
+            return {"can_write": write, "whole_company":True, "can_write_global": bool(user["administrator"]),
                     "catalog": rows(db,"SELECT id,kind,name,active FROM org_catalog WHERE company_id=? ORDER BY kind,name,id",(company_id,))}
 
     @api.post(base+"/catalog",status_code=201)
@@ -85,6 +87,7 @@ def organization_router(config, actor, authorize):
     @api.get(base+"/people/{employee_id}/assignments")
     def assignments(company_id:int,employee_id:int,user=Depends(actor)):
         with connect(config.database) as db:
+            db.execute("BEGIN")
             company(db,user,company_id)
             employee(db,company_id,employee_id)
             return rows(db,"""SELECT id,effective,department_id,function_id,cost_center_id,actor,created_at
@@ -127,6 +130,7 @@ def organization_router(config, actor, authorize):
     def holiday_list(company_id:int, month:MONTH, user=Depends(actor)):
         lo, hi = [d.isoformat() for d in month_range(month)]
         with connect(config.database) as db:
+            db.execute("BEGIN")
             company(db,user,company_id)
             newer = rows(db,"""SELECT id,day,name,scope,department_id,active FROM org_holiday
               WHERE (company_id=? OR company_id IS NULL) AND day BETWEEN ? AND ?""",(company_id,lo,hi))

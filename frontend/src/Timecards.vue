@@ -3,6 +3,7 @@ import { ref,onMounted,watch } from "vue";
 import Schedules from "./Schedules.vue";
 import TimeBank from "./TimeBank.vue";
 import Manual from "./Manual.vue";
+import Allowances from "./Allowances.vue";
 const p=defineProps({company:Number,api:Function}), list=ref([]), id=ref(""), edit=ref(false),data=ref(null), snapshot=ref(null), status=ref(""), busy=ref(false);
 const now=new Date(), ym=ref(now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0"));
 const tab=ref("card"), fields=ref({name:"",identifier:"",admitted:"",effective:"",jname:"",times:"08:00,12:00,13:00,17:00",week:[1,2,3,4,5],tIn:5,tOut:5,hday:"",hname:"",kind:"justified",start:"",end:"",reason:""});
@@ -48,6 +49,8 @@ function printDoc(){window.print()}
 <p><strong>{{fmt((snapshot||data).card.totals.worked)}}</strong> trabalhadas · {{fmt((snapshot||data).card.totals.expected)}} previstas · Saldo {{fmt((snapshot||data).card.totals.balance)}}</p>
 <p v-if="data.closing && data.sha256!==data.closing.sha256" role="alert">A prévia atual difere do fechamento preservado.</p>
 <div class="cardtabs print-hide"><button v-if="edit && !data.closing" :disabled="busy||!!data.card.issues.length||!data.card.days.length" class="primary" @click="close">Fechar conferência</button><button v-if="data.closing && !snapshot" @click="original">Ver versão fechada</button><button v-if="snapshot" @click="snapshot=null">Ver prévia atual</button><a v-if="data.closing" :href="'/api/v1'+url()+'/closings/'+data.closing.id+'/csv'">Baixar CSV fechado</a><button @click="printDoc">Imprimir cartão exibido</button></div>
-<div class="table"><table><thead><tr><th>Data</th><th>Regra</th><th>Batidas</th><th>Previsto</th><th>Trabalho</th><th>Saldo</th><th>Pendência</th></tr></thead><tbody><tr v-for="r in (snapshot||data).card.days" :key="r.day"><td>{{r.day}}</td><td>{{r.label}}<small v-if="r.notice_credit"> · Abono: {{fmt(r.notice_credit)}}</small></td><td>{{r.punches.map(markText).join(" · ")||"—"}}</td><td>{{fmt(r.expected)}}</td><td>{{fmt(r.worked)}}</td><td>{{fmt(r.balance)}}</td><td>{{r.issues.join("; ")||"—"}}<small v-if="r.unassigned_punches?.length"> · Sem atribuição: {{r.unassigned_punches.map(markText).join(" · ")}}</small></td></tr></tbody></table></div>
-</template><p v-else>Selecione um colaborador e a competência para consultar o cartão.</p></div>
+<div class="table"><table><thead><tr><th>Data</th><th>Regra</th><th>Batidas</th><th>Previsto</th><th>Trabalho</th><th>Saldo</th><th>Pendência</th></tr></thead><tbody><tr v-for="r in (snapshot||data).card.days" :key="r.day"><td>{{r.day}}</td><td>{{r.label}}<small v-if="r.notice_credit"> · Abono de aviso: {{fmt(r.notice_credit)}}</small><small v-if="r.allowance"> · {{r.allowance.state==='applied'?'Abono aplicado: '+fmt(r.allowance.applied_minutes):r.allowance.state==='blocked'?'Abono não aplicado: revise as ocorrências':'Abono sem déficit'}}</small></td><td>{{r.punches.map(markText).join(" · ")||"—"}}</td><td>{{fmt(r.expected)}}</td><td>{{fmt(r.worked)}}</td><td>{{fmt(r.balance)}}</td><td>{{r.issues.join("; ")||"—"}}<small v-if="r.unassigned_punches?.length"> · Sem atribuição: {{r.unassigned_punches.map(markText).join(" · ")}}</small></td></tr></tbody></table></div>
+</template><p v-else>Selecione um colaborador e a competência para consultar o cartão.</p>
+<Allowances v-if="tab==='absence' && id && ym" :key="p.company+'-'+id+'-'+ym" :endpoint="url()" :month="ym" :api="p.api" :editable="edit" @changed="load().catch(e=>status=e.message)" />
+</div>
 </template>

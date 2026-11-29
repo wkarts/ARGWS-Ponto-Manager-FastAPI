@@ -1,5 +1,4 @@
-from test_web import setup, request, upload, line
-from app.afd import persist
+from test_web import delivery, issue, push, setup, request, upload, line
 from app.db import connect
 from app.timecard import calc
 
@@ -74,23 +73,7 @@ def test_missing_rule_and_schedule_validation(setup):
 def test_identical_bytes_keep_both_origins(setup):
     config,c=setup; body=line(1).encode()
     assert upload(c,body).status_code==201
-    with connect(config.database) as db:
-        dev=db.execute("SELECT * FROM device WHERE id=1").fetchone()
-        persist(db,dev,"remoto.txt",body,"worker",advance=True)
+    assert push(c,issue(config),delivery(body,filename="remoto.txt")).status_code==201
     rows=request(c,"GET","/devices/1/afd").json()
     assert len(rows)==2 and {x["origin"] for x in rows}=={"upload","connector"}
     assert len({x["id"] for x in rows})==1
-
-
-def test_worker_exclusive_transport_even_when_lease_reclaimed(setup):
-    from app import worker
-    config,c=setup
-    with connect(config.database) as db:
-        dev=db.execute("SELECT * FROM device WHERE id=1").fetchone()
-        worker.enqueue(db,1,"test",100)
-    with worker.transport_lock(config,dev) as first:
-        assert first
-        assert worker.run_once(config,fetch=lambda *_: __import__("pytest").fail("Coleta concorrente"),clock=lambda:100)
-        assert request(c,"GET","/devices/1/jobs").json()[0]["status"]=="pending"
-    assert worker.run_once(config,fetch=lambda *_:("synthetic.txt",b""),clock=lambda:120)
-    assert request(c,"GET","/devices/1/jobs").json()[0]["status"]=="done"

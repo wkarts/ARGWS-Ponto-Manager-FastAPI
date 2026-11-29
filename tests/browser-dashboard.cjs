@@ -1,0 +1,31 @@
+const assert=require("node:assert/strict");
+
+module.exports=async function dashboard(page){
+  await page.setViewportSize({width:1280,height:800});
+  const company=page.locator(".topbar label").filter({hasText:"Empresa"}).locator("select").first();
+  await company.selectOption({label:"Empresa de teste"});
+  const panelButton=page.getByRole("button",{name:"Painel",exact:true});
+  await panelButton.click();
+  const panel=page.getByRole("region",{name:"Painel de operação"});
+  await panel.getByRole("heading",{name:"Marcações do AFD",exact:true}).waitFor();
+  await panel.getByLabel("Início do período").fill("2026-11-29");
+  await panel.getByLabel("Fim do período").fill("2026-11-29");
+  await panel.getByRole("button",{name:"Atualizar painel",exact:true}).click();
+  await panel.getByText(/Período exibido: 29\/11\/2026 a 29\/11\/2026/).waitFor();
+  const marks=panel.locator("article").filter({has:page.getByRole("heading",{name:"Marcações do AFD"})});
+  assert.equal(await marks.locator("strong").textContent(),"1");
+  await panel.getByText("Ver totais por dia",{exact:true}).click();
+  await panel.getByRole("rowheader",{name:"29/11/2026"}).waitFor();
+  if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/painel-desktop.png"});
+  await page.setViewportSize({width:375,height:760});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
+  if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/painel-mobile.png"});
+  await company.selectOption("2");
+  await panel.getByText("Nenhum equipamento cadastrado.",{exact:true}).waitFor();
+  await panel.getByText("Nenhuma marcação de AFD no período.",{exact:true}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
+  await company.selectOption({label:"Empresa de teste"});
+  await panel.getByRole("button",{name:"Abrir Coletas",exact:true}).click();
+  await page.getByRole("heading",{name:"Coletas",exact:true}).waitFor();
+  console.log("Painel: filtro UTC/local, atalhos, isolamento na troca de empresa e mobile aprovados.");
+};

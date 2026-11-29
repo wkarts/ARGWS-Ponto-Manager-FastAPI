@@ -147,8 +147,10 @@ def card(db, company, employee, month):
     from .overnight import Shift, from_punch, distribute, tally, now_utc
     from .organization import holidays_for
     from .manual import active_marks
+    from .allowances import active as active_allowances, apply as apply_allowance
     lo, hi = month_range(month)
     eid = employee["id"]
+    allowances = active_allowances(db,eid,lo.isoformat(),hi.isoformat())
     marks = defaultdict(list)
     offsets = defaultdict(set)
     weeks = defaultdict(list)
@@ -282,6 +284,8 @@ def card(db, company, employee, month):
             result,checks=tally(shift,[event_for(item) for item in actual],row["tolerance_in"],row["tolerance_out"],
                                 expected=expected,disabled=disabled,reference=s not in holidays,checked_at=checked_at)
             issues_today.extend(checks)
+            if s in allowances:
+                detail["allowance"]=apply_allowance(result,allowances[s],blocked=bool(issues_today or has_notice or absence))
             issues.extend(f"{s}: {issue}" for issue in issues_today)
             days.append(dict(day=s,label=label,schedule=row["name"],planned=shift.times,punches=refs,issues=issues_today,
                              regime=mode,planned_day_offsets=shift.offsets,timezone=shift.timezone,**detail,**result))
@@ -338,6 +342,8 @@ def card(db, company, employee, month):
             result.update(balance=max(result["balance"],0),late=0,early=0)
         if result["inconsistent"] or ((mode or has_notice) and len(times)%2):
             issues_today.append("Quantidade ímpar de marcações")
+        if s in allowances:
+            detail["allowance"]=apply_allowance(result,allowances[s],blocked=bool(issues_today or has_notice or absence))
         if issues_today:
             issues.extend(f"{s}: {issue}" for issue in issues_today)
         days.append(dict(day=s,label=label,schedule=row["name"] if rules else None,planned=plan,
@@ -349,5 +355,7 @@ def card(db, company, employee, month):
         snapshot.update(version=2,scope="Conferência · jornadas diurnas e regras por vigência")
     if night_report:
         snapshot.update(version=3,scope="Conferência · jornadas por vigência com virada de dia")
+    if allowances:
+        snapshot.update(version=4,scope=snapshot["scope"]+" · abonos por dia")
     serial=json.dumps(snapshot,sort_keys=True,ensure_ascii=False,separators=(",",":"))
     return snapshot,serial,hashlib.sha256(serial.encode()).hexdigest()

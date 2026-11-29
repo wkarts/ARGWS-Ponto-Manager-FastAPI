@@ -14,7 +14,7 @@ from .afd import LIMIT, InvalidAfd, persist
 from .auth import DUMMY, check_password
 from .config import Config
 from .db import connect, initialize
-from .worker import enqueue
+from . import establishments as units
 
 
 class Review(BaseModel):
@@ -49,7 +49,8 @@ def create_app(config=None):
             length = request.headers.get("content-length")
             if length is None:
                 return Response(status_code=411)
-            if not length.isdigit() or int(length) > LIMIT:
+            maximum = 4*((LIMIT+2)//3)+4096 if request.url.path=="/api/v1/ponto-manager/conector/afd" else LIMIT
+            if not length.isdigit() or len(length)>12 or int(length)>maximum:
                 return Response(status_code=413)
             if request.url.path.startswith("/api/v1/") and not request.url.path.endswith("/afd") and request.headers.get("content-type", "").split(";")[0] != "application/json":
                 return Response(status_code=415)
@@ -79,12 +80,15 @@ def create_app(config=None):
         return can_write
 
     def device_for(db, user, device_id, write=False):
-        device = db.execute("SELECT * FROM device WHERE id=?", (device_id,)).fetchone()
-        if not device:
-            raise HTTPException(404, "Recurso indisponível")
-        authorize(db, user, device["company_id"], write)
-        return device
+        return units.scope_device(db,user,device_id,write)
 
+    from .dashboard import dashboard_router
+    from .push_receiver import push_router
+    app.include_router(dashboard_router(config,actor,authorize))
+    app.include_router(push_router(config))
+    from .push_commands import command_router
+    app.include_router(command_router(config))
+    app.include_router(units.router(config,actor))
     app.include_router(bootstrap.router(config))
 
     @app.get("/", dependencies=[Depends(bootstrap.before_home(config))])
@@ -101,18 +105,43 @@ def create_app(config=None):
     @app.get("/api/v1/companies")
     def companies(user=Depends(actor)):
         with connect(config.database) as db:
-            rows = db.execute("""SELECT c.id,c.name FROM company c
-                WHERE ? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
-                ORDER BY c.name""", (user["administrator"], user["username"])).fetchall()
-            return {"companies": [dict(row) for row in rows], "administrator": bool(user["administrator"])}
+            rows = db.execute("""SELECT c.id,c.name,(? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)) AS whole_company
+                FROM company c WHERE ? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
+                OR EXISTS (SELECT 1 FROM establishment e JOIN establishment_grant g ON g.establishment_id=e.id
+                    WHERE e.company_id=c.id AND g.username=?) ORDER BY c.name""", (user["administrator"],user["username"],user["administrator"],user["username"],user["username"]))
+            return {"companies": [dict(row,whole_company=bool(row["whole_company"])) for row in rows], "administrator": bool(user["administrator"])}
+
+    def visible_units(db,user,cid):
+        companies=db.execute("SELECT id FROM company WHERE id=?",(cid,)).fetchone()
+        visible=units.permitted_establishments(db,user,cid)
+        whole=bool(user["administrator"] or db.execute("SELECT 1 FROM membership WHERE username=? AND company_id=?",(user["username"],cid)).fetchone())
+        if not companies or not (whole or visible):raise HTTPException(404,"Recurso indisponível")
+        return whole,visible
+
+    @app.get("/api/v1/companies/{company_id}/establishments")
+    def establishments(company_id:int,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN")
+            whole,rows=visible_units(db,user,company_id)
+            return {"whole_company":whole,"establishments":[dict(id=r["id"],name=r["name"],
+                is_headquarters=bool(r["is_headquarters"]),receiver_enabled=units.receiver_enabled(db,r["id"]),
+                can_write=units.device_allowed(db,user,r["id"],write=True)) for r in rows]}
 
     @app.get("/api/v1/companies/{company_id}/devices")
-    def devices(company_id: int, user=Depends(actor)):
+    def devices(company_id: int, establishment_id:int|None=None, user=Depends(actor)):
         with connect(config.database) as db:
-            can_write = authorize(db, user, company_id)
-            return [dict(r, can_write=can_write) for r in db.execute("""SELECT id,name,timezone,last_nsr,interval_seconds,
-                    connector_uuid IS NOT NULL AND ? AS connected FROM device WHERE company_id=? ORDER BY name""",
-                    (bool(config.connector_url and config.connector_key), company_id))]
+            db.execute("BEGIN")
+            whole,rows=visible_units(db,user,company_id)
+            available={r["id"] for r in rows}
+            if establishment_id is not None and establishment_id not in available:
+                raise HTTPException(404,"Estabelecimento indisponível")
+            # Without explicit selection (old client), restrict to its allowed matrix, never all branches.
+            eid=establishment_id if establishment_id is not None else next((r["id"] for r in rows if r["is_headquarters"]),None)
+            if eid is None:return []
+            allowed=units.device_allowed(db,user,eid,write=True)
+            enabled=units.receiver_enabled(db,eid)
+            return [dict(r,can_write=allowed,receiver_enabled=enabled) for r in db.execute("""SELECT id,name,timezone,last_nsr,establishment_id,
+                 connector_uuid IS NOT NULL AS paired FROM device WHERE company_id=? AND establishment_id=? ORDER BY name""",(company_id,eid))]
 
     @app.get("/api/v1/devices/{device_id}/marks")
     def marks(device_id: int, day: date | None = None, after_nsr: int = 0, user=Depends(actor)):
@@ -185,21 +214,36 @@ def create_app(config=None):
         except InvalidAfd as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.get("/api/v1/devices/{device_id}/inbox")
+    def inbox(device_id:int,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN")
+            d=device_for(db,user,device_id)
+            key=(d["establishment_id"],device_id,d["connector_uuid"])
+            status=db.execute("""SELECT state,received_at FROM connector_push_status WHERE establishment_id=?
+                      AND device_id=? AND rep_uid=?""",key).fetchone()
+            recent=db.execute("""SELECT delivery_id,sha256,accepted_at,afd_id FROM connector_push_delivery WHERE establishment_id=?
+                      AND device_id=? AND rep_uid=? ORDER BY accepted_at DESC,rowid DESC LIMIT 12""",key)
+            return {"last_status":dict(status) if status else None,"deliveries":[dict(r) for r in recent]}
+
     @app.post("/api/v1/devices/{device_id}/collect", status_code=202)
     def collect(device_id: int, user=Depends(actor)):
         with connect(config.database) as db:
             db.execute("BEGIN IMMEDIATE")
             device = device_for(db, user, device_id, True)
-            if not (device["connector_uuid"] and config.connector_url and config.connector_key):
-                raise HTTPException(409, "Configure o vínculo e o Conector")
-            return {"id": enqueue(db, device_id, user["username"], int(time.time()))}
+            from .push_commands import enqueue_command
+            command=enqueue_command(db,device,user["username"])
+            return {"id":command}
 
     @app.get("/api/v1/devices/{device_id}/jobs")
     def jobs(device_id: int, user=Depends(actor)):
         with connect(config.database) as db:
+            from .push_commands import command_history
             device_for(db, user, device_id)
-            return [dict(r) for r in db.execute("""SELECT id,status,attempts,error,notice,afd_id,created_at
+            commands=command_history(db,device_id)
+            history=[dict(r) for r in db.execute("""SELECT id,status,attempts,error,notice,afd_id,created_at
                     FROM job WHERE device_id=? ORDER BY id DESC LIMIT 100""", (device_id,))]
+            return sorted(commands+history,key=lambda x:x["created_at"],reverse=True)[:100]
 
     from .timecard_api import router
     app.include_router(router(config,actor,authorize))

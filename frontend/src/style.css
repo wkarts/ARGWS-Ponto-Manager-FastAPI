@@ -26,3 +26,5 @@ li{margin:.75rem 0;overflow-wrap:anywhere}a{color:#075b89}
 /* Native selects size themselves to the longest option, even when it is not selected. */
 .topbar label{min-width:0;max-width:100%}.topbar label select{min-width:0;max-width:min(28rem,100%);text-overflow:ellipsis}
 @media(max-width:720px){.topbar label{width:100%}.topbar label select{flex:1 1 0;max-width:none;width:0}.scope>label,form>label{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr)}}
+
+@media(max-width:720px){.topbar{flex-wrap:wrap}.topbar label{display:grid;grid-template-columns:minmax(0,7.5rem) minmax(0,1fr);width:100%}.topbar label select{width:100%;min-width:0}}

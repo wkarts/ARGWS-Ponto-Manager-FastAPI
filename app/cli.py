@@ -24,6 +24,7 @@ def main():
     p = sub.add_parser("device")
     p.add_argument("company_id", type=int)
     p.add_argument("name")
+    p.add_argument("--establishment-id", type=int, required=True)
     p.add_argument("--uuid", type=UUID)
     p.add_argument("--timezone", default="America/Bahia")
     p.add_argument("--interval", type=int, default=0)
@@ -55,10 +56,10 @@ def main():
                        (args.username, args.company_id, args.role))
         elif args.command == "device":
             ZoneInfo(args.timezone)
-            if args.interval != 0 and (not args.uuid or not 60 <= args.interval <= 86400):
-                parser.error("informe um UUID e intervalo de 60 a 86400 segundos, ou zero para desabilitar")
-            print(db.execute("INSERT INTO device(company_id,name,connector_uuid,timezone,interval_seconds) VALUES (?,?,?,?,?)",
-                             (args.company_id,args.name.strip(),str(args.uuid) if args.uuid else None,args.timezone,args.interval)).lastrowid)
+            if args.interval != 0:parser.error("O agendamento ocorre somente no Conector local")
+            if not db.execute("SELECT 1 FROM establishment WHERE id=? AND company_id=?", (args.establishment_id,args.company_id)).fetchone():parser.error("Estabelecimento incompatível com a empresa")
+            print(db.execute("INSERT INTO device(company_id,establishment_id,name,connector_uuid,timezone,interval_seconds) VALUES (?,?,?,?,?,?)",
+                             (args.company_id,args.establishment_id,args.name.strip(),str(args.uuid) if args.uuid else None,args.timezone,args.interval)).lastrowid)
 
 
 if __name__ == "__main__":

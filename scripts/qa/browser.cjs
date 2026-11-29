@@ -98,6 +98,9 @@ const assert = require("node:assert/strict");
   await require("../../tests/browser-organization.cjs")(page);
   await require("../../tests/browser-manual.cjs")(page);
   await require("../../tests/browser-rep.cjs")(page);
+  await require("../../tests/browser-dashboard.cjs")(page);
+  await require("../../tests/browser-allowances.cjs")(page);
+  await require("../../tests/browser-establishments.cjs")(page);
   console.log("Chromium: login, envio/reenvio, revisão, guias, menu, mobile, cadastro, jornada, competência, fechamento imutável, CSV, banco de horas e ajuste manual aprovados");
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

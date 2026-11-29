@@ -11,7 +11,6 @@ tag="ponto-web-ci:$project"
 export PONTO_WEB_IMAGE_SHA256
 PONTO_WEB_IMAGE_SHA256=$(skopeo inspect --raw "oci-archive:$handoff/image.tar" | sha256sum | cut -d' ' -f1)
 export PONTO_WEB_DATA_DIR="$tmp/data" PONTO_WEB_SECRETS_DIR="$tmp/secrets" PONTO_WEB_PORT=0
-export PONTO_WEB_CONNECTOR_URL= PONTO_WEB_CONNECTOR_KEY= PONTO_WEB_ALLOW_PRIVATE_HTTP=0
 export PONTO_WEB_BOOTSTRAP_TOKEN_FILE=/run/ponto-secrets/bootstrap PONTO_WEB_BOOTSTRAP_TOKEN= PONTO_WEB_BOOTSTRAP_ORIGIN=
 export COMPOSE_PROFILES=
 cat > "$tmp/local.yml" <<YML

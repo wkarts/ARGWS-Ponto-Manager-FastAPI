@@ -76,6 +76,8 @@ def initialize(path: Path):
         db.executescript(SCHEMA)
         from .timecard import TIME_SCHEMA
         db.executescript(TIME_SCHEMA)
+        from .allowances import SCHEMA as ALLOWANCE_SCHEMA
+        db.executescript(ALLOWANCE_SCHEMA)
         from .rep_export import REP_SCHEMA
         db.executescript(REP_SCHEMA)
         from .organization import SCHEMA as ORG_SCHEMA
@@ -89,3 +91,9 @@ def initialize(path: Path):
         db.execute("BEGIN IMMEDIATE")
         if "notice" not in {r[1] for r in db.execute("PRAGMA table_info(job)")}:
             db.execute("ALTER TABLE job ADD COLUMN notice TEXT")
+        from . import establishments
+        establishments.initialize(db)
+        from .push_receiver import SCHEMA as PUSH_SCHEMA
+        db.executescript(PUSH_SCHEMA)
+        from .push_commands import SCHEMA as COMMAND_SCHEMA
+        db.executescript(COMMAND_SCHEMA)

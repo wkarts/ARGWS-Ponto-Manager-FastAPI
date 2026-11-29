@@ -1,6 +1,6 @@
 # Ponto Manager Web · edição FastAPI de homologação
 
-Aplicação web independente para conferência de jornadas e coleta de marcações. O navegador usa a API na mesma origem. A interface Vue/Vite mantém empresa ativa, menu lateral e área de trabalho; o backend FastAPI/Pydantic e o trabalhador de coleta são processos separados, com persistência SQL local. Não substitui automaticamente o desktop nem se apresenta como folha oficial.
+Aplicação web independente para conferência de jornadas e coleta de marcações. O navegador usa a API na mesma origem. A interface Vue/Vite mantém empresa ativa, menu lateral e área de trabalho; o backend FastAPI/Pydantic e o monitor passivo opcional são processos separados, com persistência SQL local. Não substitui automaticamente o desktop nem se apresenta como folha oficial.
 
 ## Instalar e usar no navegador
 
@@ -9,32 +9,24 @@ Para instalar **antes do merge ou sem GHCR**, baixe o [pacote offline do Actions
 Para usar uma imagem disponível em registro no Dockge ou Portainer (Docker Standalone/Compose v2), siga [Instalar e homologar](docs/INSTALAR.md) com o manifesto de imagem, volume persistente e segredo de primeiro acesso. Esse caminho **não exige compilar fontes nem cadastrar o primeiro usuário pela CLI**. Somente use uma imagem com digest efetivamente emitido pelo GitHub; a presença desta documentação não significa que uma imagem foi publicada.
 
 1. Abra o endereço da instalação. Em uma base nova, complete **/setup**: token de primeiro acesso, nome do administrador e senha nova. Use HTTPS na rede; HTTP apenas em loopback. Nunca envie o token por URL nem use senha padrão.
-2. Entre como administrador e abra **Configuração**. Cadastre a empresa, os usuários, os vínculos de consulta/operação e o REP. Para AFD manual basta nome e fuso do equipamento. Configure o UUID autorizado pelo Conector apenas para aquela empresa/equipamento; o intervalo nasce zerado.
-3. Importe um AFD de teste em **Arquivos AFD** e revise **Marcações**. Configure os funcionários e regras de trabalho no cartão. Para testar coleta real, primeiro decida quem é o coletor exclusivo do REP. Habilitar o serviço e os intervalos corretos é uma ação separada: abrir o sistema, preencher cadastros ou clicar em uma guia não deve coletar.
-4. Uma resposta vazia válida do Conector conclui a execução com **aviso**, não erro. A guia Coletas mostra “Nenhuma marcação encontrada no intervalo” e o checkpoint permanece inalterado. Confirme conectividade e período antes de mudar configurações.
+2. Entre como administrador e abra **Configuração**. Cadastre a empresa, os usuários, os vínculos de consulta/operação e o REP. Para AFD manual basta nome e fuso do equipamento. Informe o UUID do REP no estabelecimento correto. O Gestor não agenda a leitura física.
+3. Importe um AFD de teste em **Arquivos AFD** e revise **Marcações**. Configure os funcionários e regras de trabalho no cartão. O REP fica associado a um único estabelecimento. A coleta física ocorre apenas no Conector local; até homologar use dados sintéticos.
+4. Quando o Conector relata um intervalo sem marcações, isso é **aviso**, não erro. A guia Coletas mostra “Nenhuma marcação encontrada no intervalo” e o checkpoint permanece inalterado. Confirme conectividade e período antes de mudar configurações.
 
 ### Desenvolvimento com o código-fonte (opcional)
 
 Use Python 3.12 em ambiente virtual, `python -m pip install -r requirements.txt`; com Node 24, faça `npm --prefix frontend ci && npm --prefix frontend run build`. Para servir: `python -m uvicorn app.main:app --host 127.0.0.1 --port 48150`. Configure o segredo de implantação descrito no manual, depois abra o navegador. A CLI `python -m app.cli --help` continua disponível a administradores locais, mas não é pré-requisito do fluxo web. Já o Compose de desenvolvimento `compose.yaml` constrói a partir do código e **não é** o manifesto image-only usado em servidores.
 
-O Conector Rust continua falando TCP com o REP; o navegador conversa só com o
-FastAPI na mesma origem. O servidor fala com o Conector por HTTPS; autorizar
-HTTP privado explícito é opção de laboratório/rede privada, não um fallback.
-Não há operação de escrita no relógio, descoberta, proxy de frames ou biometria.
-Não coloque chaves do REP, do Conector ou AFDs reais no repositório.
+O Conector instalado na rede do estabelecimento coleta o REP local e **inicia** a conexão HTTPS ao endereço público do Gestor. O navegador e o servidor web não discam, varrem ou escrevem na LAN do cliente. Não abra portas para dentro do estabelecimento. Em **Configuração**, gere um token específico para a matriz ou para cada filial e copie-o para o **Conector local**. O servidor guarda somente o hash; não existe URL ou chave global no ambiente e filiais não herdam tokens. O upload manual continua independente.
 
 ## Contratos e segurança dos dados
 
 - AFD manual ingressa como bytes, tamanho limitado a 8 MiB. O SHA-256 e o
   arquivo persistido correspondem aos bytes recebidos, inclusive BOM e
-  terminadores. A coleta remota preserva o texto UTF-8 entregue em
-  `Ok.content` pelo Conector; não prova igualdade com bytes do hardware,
+  terminadores. A entrega push preserva os bytes decodificados do payload que o Conector
+  declara normalizado; não prova igualdade com bytes do hardware,
   assinatura ou validade fiscal/trabalhista do original.
-- O worker usa `POST /api/devices/{id}/afd/download` com `X-API-Key`. Sem
-  checkpoint envia `{"full":true}`; com checkpoint envia `nsr_start=último+1`.
-  Jobs têm lease persistente por REP e tentativas limitadas. Lacuna ou
-  conflito aborta a transação; vazio não move o checkpoint. Importação
-  manual nunca muda o checkpoint do automático.
+- Entrega push: `POST /api/v1/ponto-manager/conector/afd`, via HTTPS, Bearer do estabelecimento, `delivery_id`, `rep_id`, `filename`, `content_b64` e SHA-256 dos bytes decodificados. Um ACK só ocorre após persistência; o mesmo pacote reenviado recebe `duplicate`. O intervalo de coleta, a fila de reenvio e a exclusividade de acesso ao REP pertencem ao Conector local; a API não dispara leitura física.
 - Namespace da deduplicação é o REP mapeado; hash do arquivo evita repetir
   sua persistência, e NSR + hash da linha detecta conflitos. Não reúse o
   mapeamento de um REP para outro. Configure novo dispositivo se o
@@ -55,25 +47,23 @@ Não coloque chaves do REP, do Conector ou AFDs reais no repositório.
 | Área | Neste incremento |
 | --- | --- |
 | Administração e permissões | Instalação segura no navegador e administração de empresas, operadores, vínculos e equipamentos pela interface. Sem paridade completa de SSO e gestão de sessões. |
-| Coleta e importação | Upload, recuperação do original recebido, listagem, worker com agendamento e fila, ingestão incremental, marcas e revisão auditável. |
+| Coleta e importação | Upload, recuperação do original recebido, listagem, recepção HTTPS idempotente por estabelecimento, ingestão incremental, marcas e revisão auditável. |
 | Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. O registro original não é reescrito. |
 | Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso. Turno com virada D/D+1 é opt-in, com fuso e janela de atribuição explícitos; veja os limites em [Jornadas](docs/JORNADAS.md). |
 | Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. |
 | Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, saldo anterior e acumulado, conciliação automática, ajuste, compensação parcial/total e estorno vinculados. Sem integração à folha nem fechamento operacional do banco. |
 | Exportação de cadastros REP | TXT da empresa e dos colaboradores em cinco perfis verificados contra o gerador desktop: [guia](docs/EXPORTACAO-REP.md). Não equivale a AFDT/AEJ nem a homologação no equipamento. |
-| Pendências de paridade | Adicionais noturnos, 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos parciais, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, sessão/SSO, gestão administrativa completa, integrações genéricas e migração das bases antigas. Não use jornada fixa para simular essas regras. |
+| Pendências de paridade | Adicionais noturnos, 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos complexos/cumulativos, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, sessão/SSO, gestão administrativa completa, integrações genéricas e transposição do histórico além da importação supervisionada de cadastros mínimos. Não use jornada fixa para simular essas regras. |
 | Implantação | Testes sintéticos; equipamento real, autorização de produção e desempenho de alto volume ainda não verificados. |
 
-Não reaponte o serviço de produção nem migre a base existente para este recorte.
-O rollback do piloto é parar web/worker novos e reativar o responsável anterior
-pela coleta após verificar os checkpoints; retenha o SQLite e os AFDs para
+Use homologação separada, sem reconfigurar o coletor que opera um REP em produção.
+Para reverter a homologação, pare o serviço novo e desabilite o destino novo no Conector local. Só reative o responsável anterior pela coleta depois de conferir os checkpoints; retenha o SQLite e os AFDs para
 auditoria. Não apagar o volume.
 
 ## Validação
 
 Na raiz, compile o frontend, instale `requirements-test.txt` e execute
-`python -m pytest -q`. O teste do Conector simula a API HTTP com a estrutura
-de resposta verificada no código Rust, sem comunicação com equipamento.
+`python -m pytest -q`. Os testes injetam entregas HTTPS sintéticas conforme o contrato do Conector, sem comunicação com equipamento.
 
 ## Como conferir uma competência
 
@@ -105,3 +95,9 @@ A [matriz de paridade](docs/MATRIZ-PARIDADE.md) separa funcionalidades portadas 
 Cadastros organizacionais, vigência dos vínculos e prioridade de feriados: [Organização](docs/ORGANIZACAO.md).
 
 Tratamento individual/em lote e relatórios: [Marcações manuais](docs/TRATAMENTO-MARCACOES.md) · [Central de relatórios](docs/RELATORIOS.md).
+
+
+O [painel de operação](docs/PAINEL-OPERACAO.md) mostra marcações, recebimentos e fila por empresa. A [justificativa de um único dia](docs/ABONOS.md) distingue minutos efetivamente trabalhados daqueles abonados. Para importar somente colaboradores identificados a partir de backup **offline**, use a [prévia com mapeamento explícito](docs/MIGRACAO-CADASTRO.md); isso não traz as batidas, saldos ou fechamentos de origem.
+
+
+[Matriz e filiais](docs/ESTABELECIMENTOS.md): o token de recepção é independente por unidade. Um operador autorizado pode **solicitar** uma coleta; a solicitação fica na fila e só chega ao Conector quando ele mesmo faz a consulta HTTPS de saída. Nenhum serviço da nuvem abre conexão na LAN. Veja o contrato dos comandos em [ponte de coleta](docs/COMANDOS-CONECTOR.md).

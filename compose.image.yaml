@@ -9,11 +9,6 @@ x-runtime: &runtime
   tmpfs:
     - /tmp:rw,nosuid,nodev,noexec,mode=1777
   restart: unless-stopped
-x-connector: &connector
-  PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
-  PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
-  PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
-
 services:
   web:
     <<: *runtime
@@ -33,7 +28,6 @@ services:
         bind:
           create_host_path: false
     environment:
-      <<: *connector
       FORWARDED_ALLOW_IPS: ${PONTO_WEB_PROXY_IPS:-127.0.0.1}
       PONTO_WEB_BOOTSTRAP_TOKEN: ${PONTO_WEB_BOOTSTRAP_TOKEN:-}
       PONTO_WEB_BOOTSTRAP_TOKEN_FILE: ${PONTO_WEB_BOOTSTRAP_TOKEN_FILE:-}
@@ -51,7 +45,6 @@ services:
     volumes:
       - *data
     environment:
-      <<: *connector
       PONTO_WEB_WORKER_HEARTBEAT_FILE: /tmp/ponto-worker.heartbeat
     healthcheck:
       test: ["CMD", "python", "/usr/local/bin/ponto-health", "worker"]

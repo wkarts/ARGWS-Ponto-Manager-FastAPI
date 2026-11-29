@@ -40,6 +40,7 @@ class Grant(Input):
 
 
 class Device(Input):
+    establishment_id: int = Field(gt=0)
     company_id: int = Field(gt=0)
     name: TEXT
     timezone: str = Field(default="America/Bahia",min_length=1,max_length=64)
@@ -86,10 +87,9 @@ def admin_router(config,actor):
                 "companies":"SELECT id,name FROM company ORDER BY name",
                 "users":"SELECT username,administrator FROM account ORDER BY username",
                 "grants":"SELECT username,company_id,role FROM membership ORDER BY company_id,username",
-                "devices":"SELECT id,company_id,name,timezone,connector_uuid,interval_seconds,last_nsr FROM device ORDER BY company_id,name",
+                "devices":"SELECT id,company_id,establishment_id,name,timezone,connector_uuid,interval_seconds,last_nsr FROM device ORDER BY company_id,name",
             }
-            return {**{k:[dict(x) for x in db.execute(q)] for k,q in tables.items()},
-                    "connector_configured":bool(config.connector_url and config.connector_key)}
+            return {k:[dict(x) for x in db.execute(q)] for k,q in tables.items()}
 
     @api.post("/companies",status_code=201)
     def company(data:Company,who=Depends(admin)):
@@ -137,13 +137,15 @@ def admin_router(config,actor):
     @api.post("/devices",status_code=201)
     def device(data:Device,who=Depends(admin)):
         with connect(config.database) as db:
-            if not db.execute("SELECT 1 FROM company WHERE id=?",(data.company_id,)).fetchone():
-                raise HTTPException(404,"Empresa indisponível")
+            if not db.execute("SELECT 1 FROM establishment WHERE id=? AND company_id=?",(data.establishment_id,data.company_id)).fetchone():
+                raise HTTPException(404,"Estabelecimento indisponível para esta empresa")
+            if data.interval_seconds:
+                raise HTTPException(422,"Cadastre o equipamento com coleta desligada e programe depois de verificar o Conector deste local.")
             try:
-                key=db.execute("INSERT INTO device(company_id,name,connector_uuid,timezone,interval_seconds) VALUES (?,?,?,?,?)",
-                    (data.company_id,data.name,str(data.connector_uuid) if data.connector_uuid else None,data.timezone,data.interval_seconds)).lastrowid
+                key=db.execute("INSERT INTO device(company_id,establishment_id,name,connector_uuid,timezone,interval_seconds) VALUES (?,?,?,?,?,?)",
+                    (data.company_id,data.establishment_id,data.name,str(data.connector_uuid) if data.connector_uuid else None,data.timezone,data.interval_seconds)).lastrowid
             except sqlite3.IntegrityError:raise HTTPException(409,"Nome ou UUID já utilizado")
-            audit(db,who,"device.create",key,{"company_id":data.company_id,"interval_seconds":data.interval_seconds})
+            audit(db,who,"device.create",key,{"company_id":data.company_id,"establishment_id":data.establishment_id,"interval_seconds":data.interval_seconds})
             return {"id":key}
 
     @api.post("/devices/{device_id}/interval")
@@ -154,6 +156,8 @@ def admin_router(config,actor):
             if not row:raise HTTPException(404,"Equipamento indisponível")
             if data.interval_seconds and (not row["connector_uuid"] or data.interval_seconds<60):
                 raise HTTPException(422,"É necessário vínculo ao Conector e intervalo de 60 segundos ou mais.")
+            if data.interval_seconds:
+                raise HTTPException(410,"Programe a coleta no Conector local, não no servidor web.")
             db.execute("UPDATE device SET interval_seconds=?,next_run=0 WHERE id=?",(data.interval_seconds,device_id))
             audit(db,who,"device.interval",device_id,{"old":row["interval_seconds"],"new":data.interval_seconds})
             return {"interval_seconds":data.interval_seconds}

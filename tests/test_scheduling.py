@@ -67,6 +67,7 @@ def test_week_boundary_and_isolation(setup):
     # Candidate October 26 contributes to the week ending November 1; same NSR and identifier in another company cannot contribute.
     with connect(cfg.database) as db:
         db.execute("INSERT INTO membership VALUES ('write',2,'operator')")
+        db.execute("INSERT INTO establishment_grant SELECT 'write',id,'operator' FROM establishment WHERE company_id=2 AND is_headquarters=1")
     raw=b"0000000013261020260800012345678901\r\n0000000023261020261200012345678901\r\n"
     assert upload(c,raw,device=2).status_code==201
     assert read(c,p)[1]["expected"]==240

@@ -11,10 +11,10 @@ from urllib.request import ProxyHandler, build_opener
 
 def check(service):
     if service == "worker":
-        # Private to this container, refreshed only when the actual poll loop returns.
+        # Private to this container, refreshed only when the read-only database probe succeeds.
         age = time.time() - Path(os.environ["PONTO_WEB_WORKER_HEARTBEAT_FILE"]).stat().st_mtime
         if not 0 <= age <= 150:
-            raise ValueError("worker não concluiu ciclo recente")
+            raise ValueError("diagnóstico passivo sem leitura recente")
     elif service == "web":
         client = build_opener(ProxyHandler({}))
         with client.open("http://127.0.0.1:8000/health/live", timeout=3) as response:

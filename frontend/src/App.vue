@@ -2,13 +2,17 @@
 import Admin from "./Admin.vue";
 import Timecards from "./Timecards.vue";
 import RepExport from "./RepExport.vue";
+import Dashboard from "./Dashboard.vue";
 import Reports from "./Reports.vue";
 import Organization from "./Organization.vue";
 import { computed, onMounted, ref } from "vue";
 const companies=ref([]),devices=ref([]),marks=ref([]),files=ref([]),jobs=ref([]);
 const companyId=ref(""), deviceId=ref(""), day=ref(""), status=ref(""), view=ref("marks"), next=ref(null), file=ref(null), compact=ref(false), review=ref(null), reason=ref("");
-const administrator=ref(false);
-const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",cards:"Cartão de ponto",...(companyId.value?{organization:"Organização",reports:"Relatórios",rep:"Exportação para REP"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
+const inbox=ref({last_status:null,deliveries:[]});
+const administrator=ref(false), establishments=ref([]), establishmentId=ref(""), wholeCompany=computed(()=>companies.value.find(c=>c.id===companyId.value)?.whole_company===true);
+const wholeViews=["cards","dashboard","organization","reports","rep"];
+
+const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",...(wholeCompany.value?{cards:"Cartão de ponto",dashboard:"Painel",organization:"Organização",reports:"Relatórios",rep:"Exportação para REP"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
 const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",running:"Em execução",done:"Concluída",failed:"Falhou"};
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
@@ -25,33 +29,45 @@ async function load(cursor=0) {
   const stamp=++epoch;
   if (!deviceId.value) return;
   const base=root();
-  const results=await Promise.all([api(base+"/marks?after_nsr="+cursor+(day.value?"&day="+encodeURIComponent(day.value):"")),api(base+"/afd"),api(base+"/jobs")]);
+  const results=await Promise.all([api(base+"/marks?after_nsr="+cursor+(day.value?"&day="+encodeURIComponent(day.value):"")),api(base+"/afd"),api(base+"/jobs"),api(base+"/inbox")]);
   if (stamp!==epoch) return;
-  [marks.value,files.value,jobs.value]=results;
+  [marks.value,files.value,jobs.value,inbox.value]=results;
   next.value=marks.value.length===500?marks.value.at(-1).nsr:null;
 }
 function resetData() {
-  marks.value=[];files.value=[];jobs.value=[];next.value=null;status.value="";file.value=null;review.value=null;
+  inbox.value={last_status:null,deliveries:[]};marks.value=[];files.value=[];jobs.value=[];next.value=null;status.value="";file.value=null;review.value=null;
 }
 const changeDevice=safe(async()=>{resetData();await load();});
-const changeCompany=safe(async()=>{
-  const stamp=++epoch;
-  resetData();
-  deviceId.value="";
-  devices.value=[];
-  if(!companyId.value) return;
-  const rows=await api("/companies/"+companyId.value+"/devices");
-  if(stamp!==epoch) return;
+async function refreshUnits(reset=false){
+  const active=companyId.value;
+  if(!active){establishments.value=[];establishmentId.value="";return;}
+  const result=await api("/companies/"+active+"/establishments");
+  if(active!==companyId.value)return;
+  establishments.value=result.establishments;
+  const previous=establishmentId.value;
+  establishmentId.value=establishments.value.find(x=>x.id===previous)?.id??establishments.value[0]?.id??"";
+  await refreshDevices(reset||previous!==establishmentId.value);
+}
+async function refreshDevices(reset=false){
+  const active=companyId.value, unit=establishmentId.value;
+  if(reset){++epoch;resetData();deviceId.value="";devices.value=[];}
+  if(!active||!unit)return;
+  const rows=await api("/companies/"+active+"/devices?establishment_id="+encodeURIComponent(unit));
+  if(active!==companyId.value||unit!==establishmentId.value)return;
   devices.value=rows;
-  deviceId.value=rows[0]?.id??"";
-  await load();
+  if(!rows.some(r=>r.id===deviceId.value)){deviceId.value=rows[0]?.id??"";await changeDevice();}
+}
+const changeEstablishment=safe(()=>refreshDevices(true));
+const changeCompany=safe(async()=>{
+  ++epoch;resetData();devices.value=[];deviceId.value="";establishmentId.value="";establishments.value=[];
+  if(!wholeCompany.value && wholeViews.includes(view.value))view.value="marks";
+  await refreshUnits(true);
 });
 const collect=safe(async()=>{
   const base=root();
-  const r=await api(base+"/collect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const result=await api(base+"/collect",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
   if(base!==root())return;
-  await load();
-  status.value="Coleta #"+r.id+" enfileirada.";
+  await load();status.value="Solicitação registrada: "+result.id+". O Conector local consultará a fila por HTTPS.";
 });
 const upload=safe(async()=>{
   const base=root();
@@ -82,12 +98,8 @@ const refreshCompanies=safe(async()=>{
   if(!active)return;
   // An administrative catalog refresh is not a context switch. Preserve any
   // in-progress AFD selection/review if the same equipment remains available.
-  const rows=await api("/companies/"+active+"/devices");
-  if(companyId.value!==active)return;
-  devices.value=rows;
-  if(!rows.some(row=>row.id===deviceId.value)){
-    deviceId.value=rows[0]?.id??"";await changeDevice();
-  }
+  if(!wholeCompany.value&&wholeViews.includes(view.value))view.value="marks";
+  await refreshUnits(false);
 });
 onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.value)view.value="admin";});
 </script>
@@ -99,7 +111,7 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
     <button class="toggle" :aria-expanded="!compact" :aria-label="compact?'Expandir navegação':'Recolher navegação'" @click="compact=!compact">{{ compact ? "›" : "‹" }}</button>
     <nav aria-label="Áreas de consulta"><span class="caption">OPERAÇÃO</span>
       <button v-for="(label,key) in sections" :key="key" class="nav-link" :class="{active:view===key}" :aria-current="view===key?'page':undefined" :aria-label="label" :title="label" @click="view=key">
-        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",organization:"◎",reports:"▧",rep:"⇩",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
+        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",dashboard:"▥",organization:"◎",reports:"▧",rep:"⇩",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
       </button>
     </nav>
     <div class="aside-footer">Ponto Manager Web <span>Piloto FastAPI</span></div>
@@ -108,15 +120,18 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
     <header class="topbar">
       <span class="top-caption">Espaço de trabalho</span>
       <label>Empresa <select v-model="companyId" @change="changeCompany"><option v-if="!companies.length" value="">Sem empresas</option><option v-for="c in companies" :key="c.id" :value="c.id">{{c.name}}</option></select></label>
+      <label v-if="companyId">Estabelecimento <select aria-label="Estabelecimento ativo" v-model="establishmentId" @change="changeEstablishment"><option v-if="!establishments.length" value="">Sem acesso operacional</option><option v-for="e in establishments" :key="e.id" :value="e.id">{{e.is_headquarters?"Matriz":"Filial"}} · {{e.name}}</option></select></label>
     </header>
     <main>
       <Admin v-if="view==='admin' && administrator" :api="api" @changed="refreshCompanies" />
+      <Dashboard v-else-if="view==='dashboard' && companyId" :key="companyId" :company="companyId" :api="api" @navigate="view=$event" />
       <Reports v-else-if="view==='reports' && companyId" :key="companyId" :company="companyId" :api="api" />
       <Organization v-else-if="view==='organization' && companyId" :key="companyId" :company="companyId" :api="api" />
       <RepExport v-else-if="view==='rep' && companyId" :key="companyId" :company="companyId" :api="api" />
       <Timecards v-else-if="view==='cards' && companyId" :key="companyId" :company="companyId" :api="api" />
       <template v-else><span class="eyebrow">OPERAÇÃO · AFD</span><h1>Marcações e coletas</h1>
       <p>Importe, consulte e revise marcações por empresa e equipamento.</p>
+      <p v-if="!wholeCompany">Seu perfil acessa somente a operação dos estabelecimentos autorizados. Cadastros de pessoal, cartão e relatórios gerais exigem acesso à empresa inteira.</p>
       <section class="scope">
         <label>Equipamento <select v-model="deviceId" @change="changeDevice"><option v-if="!devices.length" value="">Sem equipamentos</option><option v-for="d in devices" :key="d.id" :value="d.id">{{d.name}}</option></select></label>
         <label v-if="view==='marks'">Dia local <input type="date" v-model="day" @change="changeDevice"></label>
@@ -139,8 +154,10 @@ onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.
           <form v-if="canWrite" :key="deviceId" @submit.prevent="upload"><label>Arquivo AFD original <input type="file" required @change="file=$event.target.files[0]"></label><button class="primary">Importar</button></form>
           <p v-if="!files.length">Nenhum AFD nesta seleção.</p><ul v-else><li v-for="f in files" :key="f.id+f.origin"><a :href="'/api/v1'+root()+'/afd/'+f.id">{{f.origin==="upload"?"Original enviado":"Texto do conector"}}: {{f.filename}} · {{f.sha256.slice(0,12)}}</a></li></ul>
         </section>
-        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="canWrite && selected?.connected" class="primary" @click="collect">Enfileirar coleta</button>
-          <p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.notice" class="job-notice"> · Aviso: {{j.notice}}</span> <span v-if="j.error">· {{j.error}}</span></li></ul>
+        <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="selected?.receiver_enabled && selected?.paired && canWrite" class="primary" @click="collect">Solicitar coleta ao Conector</button><p>O Conector local envia marcações por HTTPS. Não é necessária nenhuma porta de entrada na rede do estabelecimento.</p><p v-if="selected">Recepção deste estabelecimento: {{selected.receiver_enabled?'habilitada':'não habilitada'}}.</p>
+          <p v-if="inbox.last_status">Último estado informado pelo Conector: {{inbox.last_status.state}} · {{inbox.last_status.received_at}} UTC. Não é teste de conexão em tempo real.</p><p v-else>Nenhum estado informado pelo Conector.</p>
+          <h3>Últimas entregas aceitas</h3><ul v-if="inbox.deliveries.length"><li v-for="r in inbox.deliveries" :key="r.delivery_id"><a :href="'/api/v1'+root()+'/afd/'+r.afd_id">AFD recebido</a> · {{r.accepted_at}} UTC · SHA-256 {{r.sha256.slice(0,12)}}</li></ul><p v-else>Nenhuma entrega automática aceita para este equipamento.</p>
+          <h3>Solicitações e histórico</h3><p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.notice" class="job-notice"> · Aviso: {{j.notice}}</span> <span v-if="j.error">· {{j.error}}</span></li></ul>
         </section>
       </div>
       <p v-else>Nenhum equipamento disponível para sua conta.</p>

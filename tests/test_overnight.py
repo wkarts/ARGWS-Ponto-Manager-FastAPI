@@ -56,6 +56,7 @@ def test_manual_own_civil_month_different_company_and_anchor(setup):
     assert night(c,p).status_code==201
     with connect(cfg.database) as db:
         db.execute("INSERT INTO membership VALUES ('write',2,'operator')")
+        db.execute("INSERT INTO establishment_grant SELECT 'write',id,'operator' FROM establishment WHERE company_id=2 AND is_headquarters=1")
     assert upload(c,afd(1,"2026-11-01","06:00"),device=2).status_code==201
     assert upload(c,afd(1,"2026-10-31","22:00")).status_code==201
     assert read(c,p,"2026-10")[31]["worked"]==0
