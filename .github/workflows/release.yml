@@ -31,6 +31,9 @@ jobs:
         run: python3 scripts/ci/release.py
   validate:
     needs: prepare
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/validate.yml
     with:
       version: ${{ needs.prepare.outputs.version }}

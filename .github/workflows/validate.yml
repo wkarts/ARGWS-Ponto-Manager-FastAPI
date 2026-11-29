@@ -10,6 +10,7 @@ on:
         default: false
 permissions:
   contents: read
+  packages: read
 jobs:
   web:
     name: Testes, interface e imagem Linux
@@ -58,8 +59,13 @@ jobs:
       - name: Preparar Skopeo
         run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
       - name: Build, ida e volta OCI e prova HTTP
+        env:
+          PONTO_REGISTRY_HANDOFF: ${{ inputs.handoff }}
+          PONTO_READ_TOKEN: ${{ inputs.handoff && github.token || '' }}
         run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
       - name: Instalar a imagem em stack efêmera, provar HTTPS e reinício persistente
+        env:
+          PONTO_REGISTRY_HANDOFF: ${{ inputs.handoff }}
         run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
       - name: Provar montagem real dos anexos develop e main, sem publicar
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
@@ -69,6 +75,9 @@ jobs:
             trial=$(mktemp -d "$RUNNER_TEMP/release-dry-$channel-XXXXXX")
             ln "$RUNNER_TEMP/handoff/image.tar" "$trial/image.tar"
             cp "$RUNNER_TEMP/handoff/SHA256SUMS" "$trial/SHA256SUMS"
+            if [[ -f "$RUNNER_TEMP/handoff/objects.tar" ]]; then
+              ln "$RUNNER_TEMP/handoff/objects.tar" "$trial/objects.tar"
+            fi
             env -u GH_TOKEN -u GITHUB_TOKEN GITHUB_REF_NAME="$channel" bash scripts/pack/prepare-release.sh "$trial"
             rm -rf -- "$trial"
           done

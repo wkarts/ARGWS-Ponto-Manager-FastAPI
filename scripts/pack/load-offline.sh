@@ -17,3 +17,12 @@ if [[ -n "${version:-}" ]]; then
   [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$tag")" == "$version" ]]
 fi
 echo "Imagem local verificada: $tag ($id). Nenhuma stack foi iniciada."
+
+if [[ -f OBJECTS-IMAGE-TAG ]]; then
+  objects_tag=$(cat OBJECTS-IMAGE-TAG)
+  objects_id=$(cat OBJECTS-IMAGE-ID)
+  [[ "$objects_tag" =~ ^ponto-minio-local:sha-[a-f0-9]{64}$ && "$objects_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+  docker image load --input objects-linux-amd64.docker.tar.gz
+  [[ "$(docker image inspect -f '{{.Id}}' "$objects_tag")" == "$objects_id" ]]
+  echo "Imagem opcional de objetos verificada: $objects_tag. Use compose.objects.offline.yaml se optar pelo MinIO."
+fi
