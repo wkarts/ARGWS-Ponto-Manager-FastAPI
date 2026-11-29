@@ -280,12 +280,12 @@ def _state(db,cid,emp,month,batches,normalized):
     known={}
     candidate_counts=Counter()
     for batch in batches:
-        prior=db.execute("""SELECT id,actor,digest,month FROM punch_batch WHERE employee_id=? AND request_key=?""",
+        prior_batch=db.execute("""SELECT id,actor,digest,month FROM punch_batch WHERE employee_id=? AND request_key=?""",
                          (emp["id"],batch.request_key)).fetchone()
         known[batch.request_key]=False
-        if prior:
-            records=mw[prior["id"]]
-            if (prior["actor"]==ACTOR and prior["digest"]==_batch_identity(batch) and prior["month"]==month
+        if prior_batch:
+            records=mw[prior_batch["id"]]
+            if (prior_batch["actor"]==ACTOR and prior_batch["digest"]==_batch_identity(batch) and prior_batch["month"]==month
                     and sorted((r["position"],r["local_day"],r["time"],r["timezone"],r["occurred_at"],r["reason"],r["voided"]) for r in records)
                     ==[(i,x.day.isoformat(),x.time,x.timezone,manual.instant(x),x.reason,None) for i,x in enumerate(batch.changes,1)]):
                 known[batch.request_key]=True

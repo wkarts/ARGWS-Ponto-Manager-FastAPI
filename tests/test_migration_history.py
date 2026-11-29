@@ -219,3 +219,17 @@ def test_adjacent_closed_month_blocks_boundary_and_gap_fold_never_applies(paths)
     with sqlite3.connect(src) as db:
         db.execute("INSERT INTO batidas(id,funcionario_id,data_referencia,hora) VALUES(112,11,'2026-11-01','01:30')")
     assert run(*paths)["legacy_punches"]["data_hora_fuso_ou_vigencia_ambigua"]==2
+
+
+def test_previous_closed_month_also_blocks_boundary(paths):
+    src,dst,mp=paths
+    with sqlite3.connect(src) as db:
+        db.execute("INSERT INTO batidas(id,funcionario_id,data_referencia,hora) VALUES(111,11,'2026-11-01','07:00')")
+    with connect(dst) as db:
+        db.execute("INSERT INTO closing(employee_id,month,snapshot,sha256,actor) VALUES(51,'2026-10','{}',?,'seed')",("c"*64,))
+    report=run(*paths)
+    assert report["target_reconciliation"]=={"prontas":1,"semana_limite_com_competencia_vizinha_fechada":1}
+    with pytest.raises(MigrationError,match="lote inteiro"):
+        run(*paths,report["receipt"])
+    with connect(dst) as db:
+        assert not db.execute("SELECT 1 FROM manual_punch").fetchone()
