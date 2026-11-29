@@ -33,12 +33,12 @@ def _csv(report, item=None):
     out = io.StringIO(newline="")
     writer = csv.writer(out, delimiter=";", quoting=csv.QUOTE_ALL)
     columns = ["Empresa", "Competência", "Relatório operacional", "Origem", "Colaborador", "ID colaborador",
-               "Fechamento", "Fechado em (UTC)", "Responsável", "SHA-256"]
+               "Fechamento", "Fechado em (UTC)", "Responsável", "SHA-256", "Empresa no retrato"]
     leading = [report["company"], report["month"], TITLES[report["kind"]]]
     def write(values):
         writer.writerow([_safe_cell(v) for v in values])
     def identity(r):
-        return [r["source"], r["employee"], r["employee_id"], r["closing_id"], r["created_at"], r["actor"], r["sha256"]]
+        return [r["source"], r["employee"], r["employee_id"], r["closing_id"], r["created_at"], r["actor"], r["sha256"], r["snapshot_company"] if r["closing_id"] else ""]
     if item is None:
         write(columns + list(COLUMNS) + ["Pendências (quantidade)"])
         for r in report["rows"]:

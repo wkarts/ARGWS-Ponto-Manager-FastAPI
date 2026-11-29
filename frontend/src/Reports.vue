@@ -35,9 +35,9 @@ watch(()=>[props.company,kind.value,month.value,limit.value],reset,{immediate:tr
 <section class="reports" aria-label="Central de relatórios">
  <span class="eyebrow">CONFERÊNCIA · EMPRESA ATIVA</span><h1>Relatórios operacionais</h1>
  <p>Consulte o cartão atual ou os retratos fechados. Estes relatórios não são exportações legais de REP nem folha de pagamento.</p>
- <div class="scope print-hide"><label>Relatório<select v-model="kind"><option v-for="(title,k) in titles" :value="k" :key="k">{{title}}</option></select></label>
+ <div class="scope print-hide"><label>Relatório<select aria-label="Tipo de relatório" v-model="kind"><option v-for="(title,k) in titles" :value="k" :key="k">{{title}}</option></select></label>
  <label>Competência<input type="month" v-model="month" required></label>
- <label>Itens por lote<select v-model.number="limit"><option v-for="v in [5,10,25]" :key="v">{{v}}</option></select></label>
+ <label>Itens por lote<select aria-label="Itens por lote" v-model.number="limit"><option v-for="v in [5,10,25]" :key="v">{{v}}</option></select></label>
  <button type="button" :disabled="busy" @click="reset">Atualizar relatório</button></div>
  <p role="status">{{message||(busy?"Consultando…":pending?"Abrindo detalhe…":"")}}</p>
  <article v-if="data" class="content">
