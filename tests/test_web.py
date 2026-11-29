@@ -103,6 +103,8 @@ def test_worker_http_contract_checkpoint_collision_and_resume(setup, monkeypatch
         assert checkpoint(config) == expected
         top = request(client, "GET", "/devices/1/jobs").json()[0]
         assert top["id"] == job_id
+        if i == 4:
+            assert top["notice"] == "Nenhuma marcação encontrada no intervalo" and top["error"] is None
         assert top["status"] == ("failed" if i == 2 else "done")
     assert payloads == [{"full":True},{"full":False,"nsr_start":3},{"full":False,"nsr_start":3},{"full":False,"nsr_start":5}]
     assert len(request(client, "GET", "/devices/1/marks").json()) == 4
@@ -130,3 +132,14 @@ def test_parse_iso_671_and_cross_origin_write(setup):
     r = request(client,"POST","/devices/1/collect",json={},headers={"Sec-Fetch-Site":"cross-site"})
     assert r.status_code == 403
     assert request(client,"POST","/devices/1/collect",content="").status_code == 415
+
+
+@pytest.mark.parametrize("payload", [b"0000000001HEADER\r\n", b"0000000012CONFIG\r\n"])
+def test_valid_frame_without_marks_warns_and_preserves_cursor(setup,payload):
+    config,client=setup
+    enqueue(config,100)
+    assert worker.run_once(config,fetch=lambda *_:("sintetico.afd",payload),clock=lambda:100)
+    row=request(client,"GET","/devices/1/jobs").json()[0]
+    assert row["status"]=="done" and row["error"] is None
+    assert row["notice"]=="Nenhuma marcação encontrada no intervalo"
+    assert row["afd_id"] and checkpoint(config)==0

@@ -9,3 +9,4 @@ with connect(c.database) as db:
     db.execute("INSERT INTO account VALUES (?,?,1)",("tester",hash_password("teste-ficticio12345")))
     db.execute("INSERT INTO company VALUES (1,'Empresa de teste')")
     db.execute("INSERT INTO device(id,company_id,name,timezone) VALUES (1,1,'REP de teste','America/Bahia')")
+    db.execute("INSERT INTO job(device_id,actor,status,available_at,notice) VALUES (1,'fixture','done',0,'Nenhuma marcação encontrada no intervalo')")

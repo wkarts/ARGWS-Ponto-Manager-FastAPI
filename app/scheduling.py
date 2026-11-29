@@ -1,0 +1,137 @@
+"""Daytime rules for explicit employee assignments. No default regime inference."""
+import json
+import sqlite3
+from datetime import date
+from typing import Literal
+
+from fastapi import Depends, HTTPException
+from pydantic import Field, model_validator
+
+from .db import connect
+from .timecard import Input, Schedule, TEXT, minute
+
+class AdvancedSchedule(Schedule):
+    mode: Literal["weekly", "monthly_rest", "day_worker"]
+    rest_weekday: int | None = Field(default=None, ge=1, le=7)
+    rests: int | None = Field(default=None, ge=1, le=4)
+    alternate: bool = False
+    weekly_limit: int | None = Field(default=None, ge=1, le=7)
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.mode == "monthly_rest":
+            if self.rest_weekday not in {d.weekday for d in self.days} or self.rests is None:
+                raise ValueError("Selecione um dia previsto e a quantidade de folgas mensais.")
+        elif self.rests is not None or self.rest_weekday is not None or self.alternate:
+            raise ValueError("Parâmetros mensais fora do regime de folgas mensais.")
+        if (self.mode == "day_worker") != (self.weekly_limit is not None):
+            raise ValueError("O limite semanal é exclusivo e obrigatório para diarista.")
+        return self
+
+
+class Notice(Input):
+    start: date
+    end: date
+    work_through: date | None = None
+    arrangement: Literal["paid_release", "worked", "reduce_start", "reduce_end"]
+    reason: TEXT
+
+    @model_validator(mode="after")
+    def coherent(self):
+        if self.end < self.start:
+            raise ValueError("Término anterior ao início")
+        if self.arrangement == "paid_release":
+            if self.work_through is not None:
+                raise ValueError("Dispensa integral não tem último dia de trabalho")
+        elif self.work_through is None or not self.start <= self.work_through <= self.end:
+            raise ValueError("Informe o último dia de trabalho dentro do período")
+        return self
+
+
+def mount(api, config, actor, scope, person):
+    @api.get("/people/{employee_id}/schedule-history")
+    def history(company_id:int, employee_id:int, user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id); person(db,company_id,employee_id)
+            rows = db.execute("""SELECT s.*,x.mode,x.parameters FROM fixed_schedule s
+                            LEFT JOIN schedule_extension x ON x.schedule_id=s.id
+                            WHERE s.employee_id=? ORDER BY effective DESC""",(employee_id,))
+            rules = [dict(id=r["id"],name=r["name"],effective=r["effective"],days=json.loads(r["days"]),
+                          tolerance_in=r["tolerance_in"],tolerance_out=r["tolerance_out"],
+                          mode=r["mode"] or "fixed", **json.loads(r["parameters"] or "{}")) for r in rows]
+            notice = db.execute("SELECT * FROM schedule_notice WHERE employee_id=?", (employee_id,)).fetchone()
+            return {"schedules":rules, "notice":dict(notice) if notice else None}
+
+    @api.post("/people/{employee_id}/schedule-rules",status_code=201)
+    def add(company_id:int, employee_id:int, data:AdvancedSchedule, user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            start = data.effective.isoformat()
+            if start < e["admitted"] or e["dismissed"] and start > e["dismissed"]:
+                raise HTTPException(422,"Vigência fora do vínculo.")
+            try:
+                key = db.execute("""INSERT INTO fixed_schedule(employee_id,effective,name,days,tolerance_in,tolerance_out,actor)
+                  VALUES (?,?,?,?,?,?,?)""",(employee_id,start,data.name,json.dumps([d.model_dump() for d in data.days]),
+                                              data.tolerance_in,data.tolerance_out,user["username"])).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Já existe jornada com essa vigência")
+            params = data.model_dump(include={"rest_weekday","rests","alternate","weekly_limit"},exclude_none=True)
+            db.execute("INSERT INTO schedule_extension VALUES (?,?,?)",(key,data.mode,json.dumps(params)))
+            return {"id":key}
+
+    @api.post("/people/{employee_id}/schedule-notice",status_code=201)
+    def add_notice(company_id:int, employee_id:int, data:Notice, user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            start,end=data.start.isoformat(),data.end.isoformat()
+            if start < e["admitted"] or (e["dismissed"] and end != e["dismissed"]):
+                raise HTTPException(422,"Confira admissão e término do vínculo antes de registrar o aviso.")
+            try:
+                db.execute("""INSERT INTO schedule_notice(employee_id,start,end,work_through,arrangement,reason,actor)
+                    VALUES (?,?,?,?,?,?,?)""",(employee_id,start,end,data.work_through.isoformat() if data.work_through else None,
+                    data.arrangement,data.reason,user["username"]))
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Este vínculo já tem aviso registrado; não foi substituído.")
+            return {"employee_id":employee_id}
+
+
+def week_window(d):
+    # Clamp at the limits allowed by the v1 ISO date type.
+    return (max(1,d.toordinal()-d.weekday()), min(date.max.toordinal(),d.toordinal()+6-d.weekday()))
+
+
+def rest_on(d, params):
+    nth = (d.day-1)//7+1
+    n = params["rests"]
+    if not params.get("alternate"):
+        return nth <= n
+    return nth in {1:(2,),2:(2,4),3:(1,3,5),4:(1,2,3,4)}[n]
+
+
+def resolve(d, mode, params, pattern, has_marks, week_worked):
+    planned=pattern.get(d.isoweekday(),[])
+    if mode=="monthly_rest" and not has_marks and d.isoweekday()==params["rest_weekday"] and rest_on(d,params):
+        return [],"Folga mensal alternada" if params["alternate"] else "Folga mensal"
+    if mode=="day_worker" and not has_marks and len(pattern)>params["weekly_limit"] and week_worked>=params["weekly_limit"]:
+        return [],"Diarista: limite semanal atingido"
+    return planned,None
+
+
+def notice_plan(n, s, plan):
+    """Return adjusted endpoints and credit ceiling; contractual minutes remain unchanged."""
+    if s>n["end"]:
+        return [],0,"Após término do aviso prévio",None
+    if not n["work_through"] or s>n["work_through"]:
+        return [],1440,"Aviso prévio: dispensa remunerada",None
+    if n["arrangement"] not in ("reduce_start","reduce_end") or not plan:
+        return plan,0,None,None
+    at_start=n["arrangement"]=="reduce_start"
+    index=0 if at_start else -1
+    point=minute(plan[index])+(120 if at_start else -120)
+    if not (minute(plan[0]) < point < minute(plan[1]) if at_start else minute(plan[-2]) < point < minute(plan[-1])):
+        return plan,0,None,"Redução do aviso cruza um intervalo; revisar sem calcular abono"
+    adjusted=list(plan)
+    adjusted[index]=f"{point//60:02d}:{point%60:02d}"
+    return adjusted,120,"Aviso prévio: redução de 2 horas",None

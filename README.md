@@ -1,34 +1,21 @@
-# Ponto Manager Web: primeiro incremento FastAPI
+# Ponto Manager Web · edição FastAPI de homologação
 
 Aplicação web independente para conferência de jornadas e coleta de marcações. O navegador usa a API na mesma origem. A interface Vue/Vite mantém empresa ativa, menu lateral e área de trabalho; o backend FastAPI/Pydantic e o trabalhador de coleta são processos separados, com persistência SQL local. Não substitui automaticamente o desktop nem se apresenta como folha oficial.
 
-## Operação
+## Instalar e usar no navegador
 
-1. Na raiz deste projeto, use Python 3.12 e `python -m pip install -r requirements.txt`
-   em um ambiente virtual. Com Node 24, execute também
-   `npm --prefix frontend ci && npm --prefix frontend run build` antes de servir
-   a interface.
-2. Crie um usuário sem credenciais de fábrica: `python -m app.cli account gestor --admin`.
-   Para contas de operação, omita `--admin` e use `python -m app.cli grant LOGIN ID operator`
-   ou `viewer`. As senhas são solicitadas pelo terminal, têm hash scrypt e não
-   aparecem como argumentos.
-3. Crie uma empresa com `python -m app.cli company "Empresa de teste"`. Use o ID
-   impresso em `python -m app.cli device ID "REP AFD manual"`.
-4. Rode `python -m uvicorn app.main:app --host 127.0.0.1 --port 48150` e abra
-   o endereço local. Se acessar remotamente, não publique a porta: use TLS,
-   limite tentativas de autenticação no proxy, restrinja clientes e proteja o
-   volume de dados. A interface usa autenticação HTTP Basic; não equivale às
-   sessões, primeiro acesso e política de autenticação completa do legado.
-5. Para homologação da coleta, vincule um UUID autorizado no cadastro do
-   dispositivo e configure a URL e a chave HTTP do Conector exclusivamente no
-   servidor. Processamento automático só ocorre ao iniciar `python -m app.worker`;
-   agendamento nasce desligado (`--interval 0`). A opção `--interval 300` o liga
-   por REP. Não ligue simultaneamente o coletor legado e este para o mesmo REP.
-6. Docker: `docker compose up -d web`; para a CLI, anteponha
-   `docker compose exec web`. O segundo processo só é ativado com
-   `docker compose --profile worker up -d` ou `docker compose up -d worker`.
-   Preserve e faça backup consistente do volume SQLite. Não use sistema de
-   arquivos de rede para compartilhá-lo entre hosts.
+Para instalar **antes do merge ou sem GHCR**, baixe o [pacote offline do Actions](docs/OFFLINE.md), carregue a imagem no mesmo daemon Docker usado pelo Dockge/Portainer e use o Compose fornecido no pacote, sem build nem pull.
+
+Para usar uma imagem disponível em registro no Dockge ou Portainer (Docker Standalone/Compose v2), siga [Instalar e homologar](docs/INSTALAR.md) com o manifesto de imagem, volume persistente e segredo de primeiro acesso. Esse caminho **não exige compilar fontes nem cadastrar o primeiro usuário pela CLI**. Somente use uma imagem com digest efetivamente emitido pelo GitHub; a presença desta documentação não significa que uma imagem foi publicada.
+
+1. Abra o endereço da instalação. Em uma base nova, complete **/setup**: token de primeiro acesso, nome do administrador e senha nova. Use HTTPS na rede; HTTP apenas em loopback. Nunca envie o token por URL nem use senha padrão.
+2. Entre como administrador e abra **Configuração**. Cadastre a empresa, os usuários, os vínculos de consulta/operação e o REP. Para AFD manual basta nome e fuso do equipamento. Configure o UUID autorizado pelo Conector apenas para aquela empresa/equipamento; o intervalo nasce zerado.
+3. Importe um AFD de teste em **Arquivos AFD** e revise **Marcações**. Configure os funcionários e regras de trabalho no cartão. Para testar coleta real, primeiro decida quem é o coletor exclusivo do REP. Habilitar o serviço e os intervalos corretos é uma ação separada: abrir o sistema, preencher cadastros ou clicar em uma guia não deve coletar.
+4. Uma resposta vazia válida do Conector conclui a execução com **aviso**, não erro. A guia Coletas mostra “Nenhuma marcação encontrada no intervalo” e o checkpoint permanece inalterado. Confirme conectividade e período antes de mudar configurações.
+
+### Desenvolvimento com o código-fonte (opcional)
+
+Use Python 3.12 em ambiente virtual, `python -m pip install -r requirements.txt`; com Node 24, faça `npm --prefix frontend ci && npm --prefix frontend run build`. Para servir: `python -m uvicorn app.main:app --host 127.0.0.1 --port 48150`. Configure o segredo de implantação descrito no manual, depois abra o navegador. A CLI `python -m app.cli --help` continua disponível a administradores locais, mas não é pré-requisito do fluxo web. Já o Compose de desenvolvimento `compose.yaml` constrói a partir do código e **não é** o manifesto image-only usado em servidores.
 
 O Conector Rust continua falando TCP com o REP; o navegador conversa só com o
 FastAPI na mesma origem. O servidor fala com o Conector por HTTPS; autorizar
@@ -67,12 +54,13 @@ Não coloque chaves do REP, do Conector ou AFDs reais no repositório.
 
 | Área | Neste incremento |
 | --- | --- |
-| Administração e permissões | Bootstrap por CLI, empresas, dispositivo e associação empresa/usuário; sem paridade de SSO, UI de administração ou gestão de sessões. |
+| Administração e permissões | Instalação segura no navegador e administração de empresas, operadores, vínculos e equipamentos pela interface. Sem paridade completa de SSO e gestão de sessões. |
 | Coleta e importação | Upload, recuperação do original recebido, listagem, worker com agendamento e fila, ingestão incremental, marcas e revisão auditável. |
 | Tratamento | Considerar/desconsiderar NSR com justificativa. O registro original não é reescrito. |
-| Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por empresa, férias e ausência justificada. |
+| Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso; veja os limites em [Jornadas](docs/JORNADAS.md). |
 | Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. |
-| Ainda fora do escopo | Escalas noturnas, dinâmicas e alternadas; troca de folgas, aviso prévio, contextos de jornada avançados, feriados de outros escopos, abono parcial, banco de horas, relatórios legais e exportação REP, sessão/SSO, gestão administrativa completa, integrações genéricas e migração das bases antigas. Não use jornada fixa para simular essas regras. |
+| Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, conciliação automática e ajuste manual com justificativa. Sem integração à folha nem fechamento operacional do banco. |
+| Ainda fora do escopo | Jornadas noturnas/viradas, trocas dinâmicas não homologadas, contextos não cobertos, abonos parciais, regras contratuais do banco de horas, relatórios legais e exportação REP, sessão/SSO, gestão administrativa completa, integrações genéricas e migração das bases antigas. Não use jornada fixa para simular essas regras. |
 | Implantação | Testes sintéticos; equipamento real, autorização de produção e desempenho de alto volume ainda não verificados. |
 
 Não reaponte o serviço de produção nem migre a base existente para este recorte.
@@ -97,6 +85,10 @@ Em **Cartão de ponto**, selecione a empresa, cadastre um colaborador (identific
 
 O mesmo conteúdo de AFD pode ter duas origens registradas: upload do original e texto entregue pelo Conector. Ambos os recibos aparecem mesmo se os bytes coincidirem.
 
+### Banco de horas de conferência
+
+Em **Cartão de ponto → Banco de horas**, escolha o colaborador, a competência e o recorte. Leia a [regra de conciliação e os limites](docs/BANCO-HORAS.md). Os modos não portados permanecem na [matriz de migração](docs/MATRIZ-PARIDADE.md); não há migração ou remoção do sistema legado.
+
 ### Smoke visual reproduzível
 
 Com o frontend compilado, dependências Python instaladas e Playwright Node/Chromium disponíveis, execute `sh scripts/qa/browser-smoke.sh`. `PLAYWRIGHT_MODULE` pode apontar para a instalação do Playwright; `PONTO_SMOKE_OUT` pode apontar para um diretório já existente para salvar PNGs desktop/mobile. O script cria e descarta um banco fictício, não tenta acessar o REP e não se conecta à produção.
@@ -106,3 +98,9 @@ Com o frontend compilado, dependências Python instaladas e Playwright Node/Chro
 Consulte [o fluxo de CI e publicação](docs/RELEASE.md). PR de funcionalidade para `develop` valida código; promoção de `develop` para `main` ocorre em PR separada. A versão em GitHub não significa que um servidor ou relógio tenha sido atualizado.
 
 A homologação move somente o alias GHCR `:develop`; não toca `:latest`. O alias estável é reservado ao fluxo de promoção aprovado para `main`.
+
+A [matriz de paridade](docs/MATRIZ-PARIDADE.md) separa funcionalidades portadas e pendentes. Recursos ainda pendentes **não foram cancelados**.
+
+Cadastros organizacionais, vigência dos vínculos e prioridade de feriados: [Organização](docs/ORGANIZACAO.md).
+
+Tratamento individual/em lote e relatórios: [Marcações manuais](docs/TRATAMENTO-MARCACOES.md) · [Central de relatórios](docs/RELATORIOS.md).

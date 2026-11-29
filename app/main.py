@@ -9,6 +9,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
+from . import bootstrap
 from .afd import LIMIT, InvalidAfd, persist
 from .auth import DUMMY, check_password
 from .config import Config
@@ -57,7 +58,7 @@ def create_app(config=None):
         response = await call(request)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers.setdefault("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
         return response
 
     def actor(credentials: HTTPBasicCredentials | None = Depends(basic)):
@@ -84,7 +85,9 @@ def create_app(config=None):
         authorize(db, user, device["company_id"], write)
         return device
 
-    @app.get("/")
+    app.include_router(bootstrap.router(config))
+
+    @app.get("/", dependencies=[Depends(bootstrap.before_home(config))])
     def home(user=Depends(actor)):
         page = static / "index.html"
         if not page.is_file():
@@ -195,11 +198,17 @@ def create_app(config=None):
     def jobs(device_id: int, user=Depends(actor)):
         with connect(config.database) as db:
             device_for(db, user, device_id)
-            return [dict(r) for r in db.execute("""SELECT id,status,attempts,error,afd_id,created_at
+            return [dict(r) for r in db.execute("""SELECT id,status,attempts,error,notice,afd_id,created_at
                     FROM job WHERE device_id=? ORDER BY id DESC LIMIT 100""", (device_id,))]
 
     from .timecard_api import router
     app.include_router(router(config,actor,authorize))
+
+    from .admin import admin_router
+    app.include_router(admin_router(config,actor))
+
+    from .organization_api import organization_router
+    app.include_router(organization_router(config,actor,authorize))
 
     return app
 

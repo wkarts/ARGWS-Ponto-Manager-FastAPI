@@ -42,3 +42,8 @@ data/
 *.sqlite-wal
 *.sqlite-shm
 app/static/
+
+# Instalação isolada por imagem (nunca versionar tokens, bancos e cópias).
+/secrets-homolog/
+/data-homolog/
+/backups-homolog/

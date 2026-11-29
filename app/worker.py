@@ -1,6 +1,7 @@
 """Durable polling worker; the Rust Connector remains the REP transport."""
 from contextlib import contextmanager
 import os
+from pathlib import Path
 import ipaddress
 import json
 import time
@@ -128,8 +129,9 @@ def run_once(config, fetch=download, clock=time.time):
                 if not valid:
                     return True
                 result = persist(db, device, filename, data, job["actor"], advance=True) if data.strip() else {}
-                db.execute("UPDATE job SET status='done',afd_id=?,lease_id=NULL,lease_until=NULL,error=NULL WHERE id=?",
-                           (result.get("afd_id"), job["id"]))
+                notice = None if result.get("marks_found") else "Nenhuma marcação encontrada no intervalo"
+                db.execute("UPDATE job SET status='done',afd_id=?,notice=?,lease_id=NULL,lease_until=NULL,error=NULL WHERE id=?",
+                           (result.get("afd_id"), notice, job["id"]))
     except (InvalidAfd, CollectionError, OSError) as exc:
         error = str(exc) if isinstance(exc, (InvalidAfd, CollectionError)) else "Falha no transporte"
         attempts = job["attempts"] + 1
@@ -145,8 +147,12 @@ def main():
     from .config import Config
     config = Config.from_env()
     initialize(config.database)
+    marker = os.getenv("PONTO_WEB_WORKER_HEARTBEAT_FILE")
     while True:
-        if not run_once(config):
+        worked = run_once(config)
+        if marker:
+            Path(marker).touch(mode=0o600)
+        if not worked:
             time.sleep(4)
 
 

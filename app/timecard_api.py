@@ -2,9 +2,11 @@ import csv
 import io
 import json
 import sqlite3
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
+from . import timebank
 from .db import connect
 from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card
 
@@ -120,4 +122,31 @@ def router(config, actor, authorize):
             out.writerow([d["day"]," / ".join(p["time"] for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))])
         return Response(stream.getvalue().encode("utf-8-sig"),media_type="text/csv",
                   headers={"Content-Disposition":f'attachment; filename="cartao-conferencia-{closing_id}.csv"'})
+    @api.get("/people/{employee_id}/time-bank")
+    def bank(company_id:int,employee_id:int,month:MONTH,start:date|None=None,end:date|None=None,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN")
+            c,_=scope(db,user,company_id); e=person(db,company_id,employee_id)
+            return timebank.view(db,c,e,month,start,end)[0]
+
+    @api.post("/people/{employee_id}/time-bank/reconcile")
+    def reconcile_bank(company_id:int,employee_id:int,data:timebank.Reconcile,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            return timebank.reconcile(db,c,e,data,user["username"])
+
+    @api.post("/people/{employee_id}/time-bank/adjustments",status_code=201)
+    def adjust_bank(company_id:int,employee_id:int,data:timebank.Adjustment,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            return timebank.adjust(db,c,e,data,user["username"])
+
+    from . import scheduling
+    scheduling.mount(api,config,actor,scope,person)
+    from . import manual_api
+    manual_api.mount(api,config,actor,scope,person)
+    from . import reports
+    reports.mount(api,config,actor,scope,person)
     return api

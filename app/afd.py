@@ -11,11 +11,12 @@ class InvalidAfd(ValueError):
     pass
 
 
-def parse(original: bytes, timezone: str):
+def parse(original: bytes, timezone: str, *, allow_empty_registers=False):
     if not original or len(original) > LIMIT or b"\x00" in original:
         raise InvalidAfd("Tamanho ou conteúdo AFD inválido")
     original_lines = original.removeprefix(b"\xef\xbb\xbf").split(b"\n")
     marks, registers = {}, {}
+    had_boundary = False
     zone = ZoneInfo(timezone)
     for item in original_lines:
         line = item.removesuffix(b"\r")
@@ -31,6 +32,7 @@ def parse(original: bytes, timezone: str):
         if nsr in (0, 999999999):
             if (nsr == 0 and kind != b"1") or (nsr == 999999999 and not line.isdigit()):
                 raise InvalidAfd("Cabeçalho ou rodapé AFD inválido")
+            had_boundary = True
             continue
         if kind not in (b"2", b"3", b"4", b"5", b"6", b"7", b"8"):
             raise InvalidAfd("Tipo AFD ainda não homologado nesta versão")
@@ -55,13 +57,13 @@ def parse(original: bytes, timezone: str):
         except ValueError as exc:
             raise InvalidAfd("Marcação AFD com data ou trabalhador inválido") from exc
         marks[nsr] = (worker.decode("ascii"), dt.isoformat(), dt.astimezone(zone).date().isoformat(), line)
-    if not registers:
+    if not registers and not (allow_empty_registers and had_boundary):
         raise InvalidAfd("O arquivo não contém registros importáveis")
     return registers, marks
 
 
 def persist(db, device, filename, original, actor, *, advance=False):
-    registers, marks = parse(original, device["timezone"])
+    registers, marks = parse(original, device["timezone"], allow_empty_registers=advance)
     last = device["last_nsr"]
     if advance:
         incoming = sorted(nsr for nsr in registers if nsr > last)
@@ -95,6 +97,6 @@ def persist(db, device, filename, original, actor, *, advance=False):
             (device["id"], nsr, afd_id, worker, instant, day, line),
         )
         inserted += 1
-    if advance and incoming:
+    if advance and incoming and marks:
         db.execute("UPDATE device SET last_nsr=? WHERE id=?", (incoming[-1], device["id"]))
-    return {"afd_id": afd_id, "sha256": fingerprint, "inserted": inserted, "duplicates": len(marks)-inserted}
+    return {"afd_id": afd_id, "sha256": fingerprint, "inserted": inserted, "marks_found": len(marks), "duplicates": len(marks)-inserted}

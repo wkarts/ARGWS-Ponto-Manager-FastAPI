@@ -22,3 +22,33 @@ O nome da imagem é `ghcr.io/<owner>/<repositório>` em minúsculas. A imagem co
 ## Falhas e novas tentativas
 
 Prefira **Re-run failed jobs** para retomar uma publicação parcial usando o OCI original (retenção: sete dias). Tags de outro commit, revisões desatualizadas ou digests conflitantes interrompem a publicação. Uma release finalizada pode ser conferida de novo: o recibo vincula SHA e digest, evitando sobrescrever a versão mesmo se uma reconstrução gerar bytes diferentes. A gravação do pacote, da release e do alias ocorre em serviços separados, sem atomicidade; depois de erro, confira a etapa e o recibo. Não apague tags para forçar uma correção: faça outra PR. A publicação no GitHub só pode ser comprovada por uma execução real depois da instalação dos arquivos.
+
+## Candidata pré-merge da PR #1
+
+Exceção **separada da release de canal**: `.github/workflows/candidate.yml` jamais é disparado por `pull_request` ou num push normal de feature/develop/main. Produz só `ghcr.io/wkarts/argws-ponto-manager-fastapi-homolog:pr-1-sha-<40 hex>` e o respectivo digest. Sem Release ou tag Git, sem alterar `:latest`, `:develop`, `:main`, pacote de produção ou VPS. Publicação e implantação são passos e decisões diferentes.
+
+O **workflow_dispatch só é acionável se este arquivo já existir na branch padrão** ([GitHub Actions: workflow_dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)). Disponibilizá-lo somente na PR não faz aparecer *Run workflow*. Mesmo depois de instalado na padrão, o disparo precisa apontar para a **ref protegida de homologação**, nunca para a padrão:
+
+```sh
+gh workflow run candidate.yml --repo wkarts/ARGWS-Ponto-Manager-FastAPI \
+  --ref homologacao/fastapi-pr-1 -f expected_sha=<SHA-de-40-hex-da-PR-1>
+```
+
+**Como um mantenedor pode autorizar uma publicação antes do merge, sem tocar develop/main:** prepare antes uma ruleset ativa/aplicável ao **nome exato** `homologacao/fastapi-pr-1`, inclusive quando a branch ainda não existe. Restrinja **criação e atualização** ao mantenedor/time designado; bloqueie force-push/remoção pelos demais. Confira as permissões Actions e do pacote isolado; se não conseguir garantir a proteção efetiva da ref, **não use o caminho de push**. Um push de código não revisado com permissão de packages seria perigoso. Leia todos os workflows e scripts do SHA e confira o autor, mudanças e checks da PR. O próprio gate se recusa a seguir sem `ref_protected`, mas essa indicação sozinha não certifica quais regras o mantenedor configurou.
+
+Só depois de revisão **e de decisão explícita de gerar o pacote**: em checkout com `origin` conferido apontando para o repo acima, use sua própria credencial de mantenedor (não o `GITHUB_TOKEN` de outro workflow). Confira a saída e **substitua** o marcador pelo SHA completo que você revisou; não copie automaticamente o HEAD móvel.
+
+```sh
+git remote get-url origin
+gh pr view 1 --repo wkarts/ARGWS-Ponto-Manager-FastAPI --json state,headRefName,headRefOid,baseRefName,isCrossRepository
+git fetch origin refs/pull/1/head
+revisado='<SHA-completo-revisado>'
+test "$(git rev-parse FETCH_HEAD)" = "$revisado" && \
+  git push origin "$revisado:refs/heads/homologacao/fastapi-pr-1"
+```
+
+A criação/atualização **não forçada** dessa única branch é a autorização operacional do workflow `push`; um push para a branch de trabalho **não** o dispara. Não crie ref de homologação automaticamente em workflows da PR. Se o SHA já está na branch e o workflow não estiver na padrão, refazer o mesmo push não gera evento: use **Re-run failed jobs** da execução existente se apropriado, ou valide um próximo SHA revisado e fast-forward. Não force o push, não apague branch para disparar. Sem permissão de proteção/publicação, use a instalação de build local.
+
+O gate confere o SHA do evento/input, o SHA da ref, e a **PR #1 aberta, mesmo repo, de feat/ponto-web-fastapi para develop**. Exige mantenedor/admin inclusive ao reexecutar. Validação e smoke sem permissão de escrita; apenas o último job recebe `packages: write`, com conteúdo e PR somente leitura, e só copia os mesmos bytes OCI do artefato usando Skopeo. A permissão de Packages é por job, não uma ACL de tag: a restrição do alvo é também implementada no script e depende de revisão/proteção da ref. Apenas um run concorrente por candidata. Se a tag já existir com outro digest, falha, não a sobrescreve. O passo de instalação testa configuração por digest e, **sem registry público**, carrega o mesmo OCI no Docker local para provar stack image-only/UID, setup, reinício, persistência e worker isolado. O publicador reconfirma PR/ref antes da gravação e antes do recibo; registro e GitHub não são transacionais. Se o head mudar durante a cópia, um digest antigo pode existir sem recibo aprovado: não o implante.
+
+O recibo do run identifica commit e `imagem@sha256:…`. Só anuncie “disponível” depois de run bem-sucedido e pull pelo usuário/endpoint pretendido; pacote GHCR pode nascer privado. Não amplie a visibilidade automaticamente. Veja [instalação no Dockge/Portainer](INSTALAR.md).

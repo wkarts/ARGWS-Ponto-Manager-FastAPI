@@ -1,0 +1,10 @@
+# Organização e feriados por contexto
+
+Em **Organização**, escolha a empresa ativa. Operadores podem gerir os cadastros daquela empresa. Leitores só consultam. Somente o administrador máster pode criar ou ativar/desativar feriados globais. Mudanças registram autor e data; cadastros inativos não podem entrar em lotações novas, mas permanecem nas antigas.
+
+- **Cadastros**: departamentos, funções e centros de custo. Identificadores de outra empresa não são aceitos mesmo que o operador também esteja autorizado nela.
+- **Lotações**: registre o conjunto de vínculos do colaborador e a data de início dentro do vínculo empregatício. Vale o evento mais recente anterior ou igual à data de apuração. Para limpar um vínculo, registre nova vigência com a opção **Sem vínculo**. Não existe atualização destrutiva de lotações antigas.
+- **Feriados**: em cada dia, a regra mais específica que combina com a lotação vigente é **departamento > operacional > empresa > global**. Operacional pode abranger a empresa toda ou um departamento dela. Entre feriados novos de mesma prioridade, vale o mais recentemente cadastrado. Feriados existentes da v1 seguem como regras de empresa e ficam atrás de um novo feriado do mesmo escopo. Desativação volta para a próxima regra aplicável, sem apagar o registro.
+- Um novo cadastro de feriado ou lotação retroativa pode alterar a prévia. O fechamento de conferência anterior continua imutável, inclusive quando consultado em CSV.
+
+A API inclui `/api/v1/companies/{empresa}/organization`, seus recursos `catalog`, `people/{colaborador}/assignments` e `holidays`, além de `/api/v1/organization/global-holidays` para criação/ativação global. A rota v1 de feriado por empresa continua operante. O cadastro usa uma empresa por feriado local; seleção coletiva de empresas/departamentos, regras específicas de compensação/jornada, migração da agenda do desktop e exportação da auditoria ficam pendentes. Escopo e precedência estão implementados; não equivalem à homologação trabalhista ou à paridade integral.

@@ -76,3 +76,14 @@ def initialize(path: Path):
         db.executescript(SCHEMA)
         from .timecard import TIME_SCHEMA
         db.executescript(TIME_SCHEMA)
+        from .organization import SCHEMA as ORG_SCHEMA
+        db.executescript(ORG_SCHEMA)
+        from .manual import MANUAL_SCHEMA
+        db.executescript(MANUAL_SCHEMA)
+        from .admin import SCHEMA as ADMIN_SCHEMA
+        db.executescript(ADMIN_SCHEMA)
+        from .timebank import BANK_SCHEMA
+        db.executescript(BANK_SCHEMA)
+        db.execute("BEGIN IMMEDIATE")
+        if "notice" not in {r[1] for r in db.execute("PRAGMA table_info(job)")}:
+            db.execute("ALTER TABLE job ADD COLUMN notice TEXT")

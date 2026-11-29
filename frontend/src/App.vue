@@ -1,9 +1,13 @@
 <script setup>
+import Admin from "./Admin.vue";
 import Timecards from "./Timecards.vue";
+import Reports from "./Reports.vue";
+import Organization from "./Organization.vue";
 import { computed, onMounted, ref } from "vue";
 const companies=ref([]),devices=ref([]),marks=ref([]),files=ref([]),jobs=ref([]);
 const companyId=ref(""), deviceId=ref(""), day=ref(""), status=ref(""), view=ref("marks"), next=ref(null), file=ref(null), compact=ref(false), review=ref(null), reason=ref("");
-const sections={marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",cards:"Cartão de ponto"};
+const administrator=ref(false);
+const sections=computed(()=>({marks:"Marcações",files:"Arquivos AFD",jobs:"Coletas",cards:"Cartão de ponto",...(companyId.value?{organization:"Organização",reports:"Relatórios"}:{}),...(administrator.value?{admin:"Configuração"}:{})}));
 const labels={accept:"Considerar",ignore:"Desconsiderar",pending:"Na fila",running:"Em execução",done:"Concluída",failed:"Falhou"};
 let epoch=0;
 const selected=computed(()=>devices.value.find(d=>d.id===deviceId.value));
@@ -69,7 +73,8 @@ const submitReview=safe(async()=>{
 });
 const refresh=safe(()=>load());
 const loadNext=safe(()=>next.value!==null?load(next.value):undefined);
-onMounted(safe(async()=>{companies.value=(await api("/companies")).companies;companyId.value=companies.value[0]?.id??"";await changeCompany();}));
+const refreshCompanies=safe(async()=>{const result=await api("/companies");administrator.value=result.administrator;companies.value=result.companies;companyId.value=companies.value.find(x=>x.id===companyId.value)?.id??companies.value[0]?.id??"";await changeCompany();});
+onMounted(async()=>{await refreshCompanies();if(administrator.value&&!companyId.value)view.value="admin";});
 </script>
 
 <template>
@@ -78,8 +83,8 @@ onMounted(safe(async()=>{companies.value=(await api("/companies")).companies;com
     <div class="brand"><span class="symbol" aria-hidden="true">PM</span><div><strong>Ponto Manager</strong><small>Administração de ponto</small></div></div>
     <button class="toggle" :aria-expanded="!compact" :aria-label="compact?'Expandir navegação':'Recolher navegação'" @click="compact=!compact">{{ compact ? "›" : "‹" }}</button>
     <nav aria-label="Áreas de consulta"><span class="caption">OPERAÇÃO</span>
-      <button v-for="(label,key,index) in sections" :key="key" class="nav-link" :class="{active:view===key}" :aria-current="view===key?'page':undefined" :aria-label="label" :title="label" @click="view=key">
-        <span class="nav-icon" aria-hidden="true">{{["◷","▤","↻","▦"][index]}}</span><span class="nav-label">{{label}}</span>
+      <button v-for="(label,key) in sections" :key="key" class="nav-link" :class="{active:view===key}" :aria-current="view===key?'page':undefined" :aria-label="label" :title="label" @click="view=key">
+        <span class="nav-icon" aria-hidden="true">{{({marks:"◷",files:"▤",jobs:"↻",cards:"▦",organization:"◎",reports:"▧",admin:"⚙"})[key]}}</span><span class="nav-label">{{label}}</span>
       </button>
     </nav>
     <div class="aside-footer">Ponto Manager Web <span>Piloto FastAPI</span></div>
@@ -90,7 +95,10 @@ onMounted(safe(async()=>{companies.value=(await api("/companies")).companies;com
       <label>Empresa <select v-model="companyId" @change="changeCompany"><option v-if="!companies.length" value="">Sem empresas</option><option v-for="c in companies" :key="c.id" :value="c.id">{{c.name}}</option></select></label>
     </header>
     <main>
-      <Timecards v-if="view==='cards' && companyId" :key="companyId" :company="companyId" :api="api" />
+      <Admin v-if="view==='admin' && administrator" :api="api" @changed="refreshCompanies" />
+      <Reports v-else-if="view==='reports' && companyId" :key="companyId" :company="companyId" :api="api" />
+      <Organization v-else-if="view==='organization' && companyId" :key="companyId" :company="companyId" :api="api" />
+      <Timecards v-else-if="view==='cards' && companyId" :key="companyId" :company="companyId" :api="api" />
       <template v-else><span class="eyebrow">OPERAÇÃO · AFD</span><h1>Marcações e coletas</h1>
       <p>Importe, consulte e revise marcações por empresa e equipamento.</p>
       <section class="scope">
@@ -116,7 +124,7 @@ onMounted(safe(async()=>{companies.value=(await api("/companies")).companies;com
           <p v-if="!files.length">Nenhum AFD nesta seleção.</p><ul v-else><li v-for="f in files" :key="f.id+f.origin"><a :href="'/api/v1'+root()+'/afd/'+f.id">{{f.origin==="upload"?"Original enviado":"Texto do conector"}}: {{f.filename}} · {{f.sha256.slice(0,12)}}</a></li></ul>
         </section>
         <section v-else aria-label="Coletas"><h2>Coletas</h2><button v-if="canWrite && selected?.connected" class="primary" @click="collect">Enfileirar coleta</button>
-          <p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.error">· {{j.error}}</span></li></ul>
+          <p v-if="!jobs.length">Nenhuma coleta registrada.</p><ul v-else><li v-for="j in jobs" :key="j.id">#{{j.id}} · {{labels[j.status]}} <span v-if="j.notice" class="job-notice"> · Aviso: {{j.notice}}</span> <span v-if="j.error">· {{j.error}}</span></li></ul>
         </section>
       </div>
       <p v-else>Nenhum equipamento disponível para sua conta.</p>

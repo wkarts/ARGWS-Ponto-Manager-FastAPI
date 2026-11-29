@@ -1,0 +1,45 @@
+# Matriz de migração do Ponto Manager
+
+Inventário funcional para decidir a migração com o proprietário. “Pendente” nunca significa “retirar”. Não aposentar o aplicativo existente, não reutilizar identificadores de equipamento e não mudar o responsável pela coleta até a integração em paralelo *sem dupla leitura*, conciliação histórica e autorização operacional.
+
+**Como ler:** “parcial” indica fluxo equivalente apenas no recorte explicitado, não paridade. Os testes do piloto usam dados sintéticos; estabilidade em um laboratório não é homologação pelo setor de pessoal. Cada ampliação deve incluir caso legado de referência, teste sintético, exclusão entre empresas, comparação antes/depois e plano de retorno.
+
+| Família | Situação até esta entrega | Pendências e critério de validação |
+|---|---|---|
+| Início e contexto | Menu operacional e seleção da empresa | Dashboard de acompanhamento, atalhos e início por perfil; comparar as ações disponíveis a cada papel. |
+| Empresas e pessoas | CLI de empresa; cadastro mínimo com identificador AFD, admissão/desligamento | Cadastro completo de empresas, funcionários, departamentos, funções, centros de custo e mudanças de vínculo. Confrontar a pessoa correta em troca de departamento e múltiplos contratos. |
+| Estrutura de horário | Pares diurnos por dia da semana, com vigência, carga e tolerâncias | Horários próprios, escalas rotativas/alternadas, diaristas, folgas dinâmicas, dias parciais e regras por contexto. Não simular regimes ausentes como jornada fixa. |
+| Calendário e ocorrências | Feriado por empresa, férias e período de ausência justificada | Feriado global, multiempresa/departamento e contexto operacional com prioridade; tipos de eventos e justificativas completos, anexos, abono parcial e aviso prévio. Validar com sobreposições e troca de mês. |
+| Equipamentos e importação | Mapeamento de um REP autorizado, AFD manual/Conector, recibos e checkpoint | Cadastro técnico amplo, diagnóstico e operações administrativas suportadas por modelo, reimportação e formatos adicionais. Provar em simulador/fixtures autorizadas e depois no equipamento sem coleta concorrente. |
+| Lançamentos e tratamento | Consultar batidas; considerar/desconsiderar com trilha | Inclusão/alteração manual individual, edição assistida do cartão, operação em lote e casos de duplicidade. Nunca sobrescrever o original. |
+| Apuração e banco | Cartão mensal e banco de conferência individual: prévia, automático por dia, ajustes manuais, extrato e auditoria | Jornada, rubricas e regras completas, por período/empresas/departamentos e processamento coletivo, saldos históricos, limites, vencimento, compensação, regras contratuais e sincronização dos lançamentos. Validar coluna a coluna contra a apuração e o extrato reais antes de migrar. |
+| Fechamento e relatórios | Conferência mensal imutável, HTML imprimível e CSV do retrato | Fechamento operacional completo com totais de banco, centro de relatórios, relatório de horas e histórico de relatórios gerados; comparar cartões e arquivos de períodos já conhecidos. |
+| Intercâmbio regulamentar | Sem exportação oficial | Levantar cada arquivo REP/relatório previsto e sua revisão. Validar com material oficial e amostras homologadas. Não rotular cartões do piloto como documentos legais. |
+| Integração e operação | Fila de coleta específica, DTO HTTP do Conector, liveness | Não equivale à fila geral de sincronização. Preservar registros e consumidores existentes de API interna, documentação de API, webhooks e WebSocket; painel do Conector, logs e diagnósticos operacionais completos. |
+| Administração, dados e suporte | Conta local, operador/leitor por empresa, CLI de administração | Perfis/permissões granulares, gestão de usuários e sessões, parâmetros, base, cópia/restauração, migração do histórico, guias, informação de versão e ficha técnica. Validar restauração em outra instalação antes de desmontar o desktop. |
+
+**Separação dos produtos:** o navegador não herda transporte TCP do processo local. Conservar compatibilidade com o Conector existente ou implementar/adotar transporte no backend local depois de aferir protocolo e topologia. Instalação em servidor remoto não alcança a LAN do cliente automaticamente. Não varrer redes, publicar portas de dispositivos nem duplicar o serviço para “testar”.
+
+**Decisão de corte:** para cada recurso, apresentar evidência, substituto e impactos ao proprietário. Somente a decisão explícita dele altera o destino do recurso. Nenhuma exclusão funcional foi aprovada nesta etapa.
+
+## Rastreabilidade por entrada de navegação
+
+A revisão de origem encontrou **44 entradas** no catálogo principal de navegação do Manager. Uma entrada não equivale a um caso de uso: por exemplo, cartão e relatórios têm operações internas próprias. Use a lista abaixo na homologação; não conte a tela como portada só porque existe link com título parecido.
+
+| Grupo de revisão | Entradas (quantidade) |
+|---|---|
+| Contexto e cadastros (15) | Painel inicial; empresas; funcionários; departamentos; funções; centros de custo; horários; escalas; jornadas; regras contextuais; feriados; férias; aviso prévio; equipamentos; tipos de evento. |
+| Operação de pessoal (9) | Justificativas; marcações; cartão individual; tratamento individual; entrada AFD; apuração; banco de horas; fechamento do mês; tratamento em lote. |
+| Saídas (4) | Central de relatórios; relatório de horas; relatórios gerados; exportação de arquivos REP. |
+| Conectividade (3) | Painel do Conector; fila de sincronização; integrações. |
+| Administração e suporte (13) | Guia do usuário; sobre; contas; perfis; parâmetros gerais; base de dados; logs; diagnóstico; API interna; documentação interativa; webhooks; WebSocket; ficha técnica. |
+
+O inventário também deve contemplar comandos e efeitos que não aparecem nesta navegação, como auditoria, anexos, geração em lote, reimportação e migração. Sua equivalência será avaliada por comportamento e dados, não pelo número de menus.
+
+### Inventário da base sem migração automática
+
+Para planejar a homologação, obtenha uma cópia SQLite consistente e offline por backup suportado pelo coletor antigo. Não copie apenas o arquivo principal com o sistema gravando WAL. Na árvore de desenvolvimento ou em contêiner isolado com o backup montado somente para leitura, execute `python -m app.migration_inspect caminho/backup.sqlite`. O utilitário não pede nomes de funcionários, senhas nem certificados e não imprime valores dos registros, apenas situação e contagem de tabelas conhecidas por área. Tabelas ausentes ficam explícitas; views e tabelas virtuais são ignoradas; arquivo não reconhecido ou com journal/WAL pendente é recusado. Isto **não** importa dados, garante compatibilidade nem substitui uma reconciliação supervisionada dos históricos.
+
+## Atualização na mesma PR de homologação
+
+A matriz histórica acima descreve a primeira revisão. Nesta revisão vieram o primeiro acesso e os cadastros operacionais no navegador, o organograma, feriados contextuais, jornadas diurnas avançadas selecionadas, aviso prévio delimitado, inclusão/anulação individual ou em lote, banco de horas de conferência, central de relatórios e instalação offline por imagem. Consulte os guias de cada área para critérios exatos: não há equivalência automática para todos os 44 itens. Exportações oficiais/relatórios REP, transposição validada de histórico, equipamentos reais, portabilidade integral de integrações, sessões granulares e todos os regimes/decisões contratuais continuam sujeitos a implementação e homologação. Nenhuma funcionalidade foi marcada para remoção.

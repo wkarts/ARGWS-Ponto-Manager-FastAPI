@@ -51,6 +51,9 @@ jobs:
         run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
       - name: Build, ida e volta OCI e prova HTTP
         run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
+      - name: Instalar a imagem sem fonte, concluir o setup e validar reinício persistente
+        if: inputs.handoff == false
+        run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
       - name: Guardar os mesmos bytes, somente para release desta execução
         if: inputs.handoff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -58,6 +61,22 @@ jobs:
           name: validated-image-${{ github.sha }}
           path: ${{ runner.temp }}/handoff/
           retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - name: Empacotar imagem Docker validada e Compose para instalação offline sem merge
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bash scripts/pack/prepare-offline.sh "$RUNNER_TEMP/ponto-offline"
+      - name: Entregar instalador offline de homologação (sem push ou deploy)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ponto-fastapi-offline-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ponto-offline/
+          retention-days: 14
           if-no-files-found: error
           overwrite: true
           compression-level: 0

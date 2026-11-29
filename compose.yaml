@@ -1,32 +1,52 @@
+# Build local: mantém o volume nomeado original.
+x-runtime: &runtime
+  build: .
+  init: true
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,noexec,mode=1777
+  restart: unless-stopped
+x-connector: &connector
+  PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
+  PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
+  PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
+
 services:
   web:
-    build: .
-    init: true
+    <<: *runtime
     ports:
-      - "127.0.0.1:48150:8000"
+      - "127.0.0.1:${PONTO_WEB_PORT:-48150}:8000"
     volumes:
       - data:/data
     environment:
-      PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
-      PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
-      PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
-    restart: unless-stopped
+      <<: *connector
+      FORWARDED_ALLOW_IPS: ${PONTO_WEB_PROXY_IPS:-127.0.0.1}
+      PONTO_WEB_BOOTSTRAP_TOKEN: ${PONTO_WEB_BOOTSTRAP_TOKEN:-}
+      PONTO_WEB_BOOTSTRAP_TOKEN_FILE: ${PONTO_WEB_BOOTSTRAP_TOKEN_FILE:-}
+      PONTO_WEB_BOOTSTRAP_ORIGIN: ${PONTO_WEB_BOOTSTRAP_ORIGIN:-}
     healthcheck:
-      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=4).close()"]
+      test: ["CMD", "python", "/usr/local/bin/ponto-health", "web"]
       interval: 30s
-      timeout: 5s
+      timeout: 8s
       retries: 3
+      start_period: 15s
   worker:
+    <<: *runtime
     profiles: ["worker"]
-    build: .
-    init: true
-    command: ["python","-m","app.worker"]
+    command: ["python", "-m", "app.worker"]
     volumes:
       - data:/data
     environment:
-      PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
-      PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
-      PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
-    restart: unless-stopped
+      <<: *connector
+      PONTO_WEB_WORKER_HEARTBEAT_FILE: /tmp/ponto-worker.heartbeat
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ponto-health", "worker"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
 volumes:
   data:

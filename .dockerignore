@@ -6,3 +6,7 @@ __pycache__
 .pytest_cache
 app/static
 frontend/node_modules
+.env.*
+secrets-homolog
+data-homolog
+backups-homolog
