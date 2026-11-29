@@ -17,6 +17,8 @@ services:
       MINIO_ROOT_USER_FILE: /run/ponto-objects/user
       MINIO_ROOT_PASSWORD_FILE: /run/ponto-objects/password
       MINIO_BROWSER: "off"
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
     volumes:
       - type: bind
         source: ${PONTO_OBJECT_DATA_DIR:-./objects}
@@ -39,6 +41,9 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,noexec,mode=1777
     networks: [backup_private]
+    environment:
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp
     volumes:
       - *credentials
       - type: bind
