@@ -1,5 +1,6 @@
 """Fila ACL do site para o agente: somente collect_afd, por polling HTTPS."""
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 import hmac
 import json
@@ -15,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from .db import connect
-from .establishments import receiver_enabled
+from .company_bridge import eligible, v3_post
 from .push_receiver import PREFIX, _bearer, _establishment, _known_token, _pairs, _rep
 
 LEASE_SECONDS = 360
@@ -83,8 +84,8 @@ def _expire(db, device_id, now):
 
 def enqueue_command(db, device, actor, now=None):
     """Call inside BEGIN IMMEDIATE after applying the site's write grant."""
-    if not device["connector_uuid"] or not receiver_enabled(db,device["establishment_id"]):
-        raise HTTPException(409,"Vincule o REP e habilite o receptor do estabelecimento primeiro.")
+    if not eligible(db,device):
+        raise HTTPException(409,"Vincule o REP e habilite o Bridge da empresa ou o receptor do estabelecimento.")
     current = int(time.time()) if now is None else int(now)
     did=device["id"]
     _expire(db,did,current)
@@ -132,9 +133,9 @@ def _lease_hash(value):
     return hashlib.sha256(str(value).encode("ascii")).digest()
 
 
-def _claim(db,token,data,now):
-    eid=_establishment(db,token)
+def _claim(db,token,data,now,*,resolve=_establishment):
     rep_uid=str(data.rep_id)
+    eid=resolve(db,token,rep_uid)
     device=_rep(db,eid,rep_uid)
     _expire(db,device["id"],now)
     row=db.execute("""SELECT * FROM connector_command WHERE device_id=? AND establishment_id=? AND rep_uid=?
@@ -150,8 +151,8 @@ def _claim(db,token,data,now):
             "lease_expires_at":datetime.fromtimestamp(expiry,timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")}
 
 
-def _complete(db, token, command_id, data, now):
-    eid=_establishment(db,token)
+def _complete(db, token, command_id, data, now,*,resolve=_establishment):
+    eid=resolve(db,token,str(data.rep_id))
     device=_rep(db,eid,str(data.rep_id))
     row=db.execute("""SELECT * FROM connector_command WHERE id=? AND device_id=? AND establishment_id=? AND rep_uid=?""",
                    (command_id,device["id"],eid,str(data.rep_id))).fetchone()
@@ -229,15 +230,17 @@ def _mutate(config, action, *args):
         raise HTTPException(503,"Fila temporariamente indisponível. Tente novamente.",headers={"Retry-After":"2"}) from None
 
 
-def command_router(config):
-    router=APIRouter(prefix=PREFIX+"/commands")
+def command_router(config,*,prefix=PREFIX,known=_known_token,resolve=_establishment,company_scope=False):
+    router=APIRouter(prefix=prefix+"/commands")
 
     @router.post("/claim")
     async def claim(request:Request,response:Response):
         token=_bearer(request)
-        await run_in_threadpool(_known_token,config,token)
+        await run_in_threadpool(known,config,token)
+        if company_scope:
+            v3_post(request)
         data=await _read(request,Claim)
-        result=await run_in_threadpool(_mutate,config,_claim,token,data)
+        result=await run_in_threadpool(_mutate,config,partial(_claim,resolve=resolve),token,data)
         if result is None:
             return Response(status_code=204,headers={"Cache-Control":"no-store"})
         response.headers["Cache-Control"]="no-store"
@@ -246,13 +249,15 @@ def command_router(config):
     @router.post("/{command_id}/complete")
     async def complete(command_id:str,request:Request,response:Response):
         token=_bearer(request)
-        await run_in_threadpool(_known_token,config,token)
+        await run_in_threadpool(known,config,token)
+        if company_scope:
+            v3_post(request)
         try:
             command_id=str(UUID(command_id))
         except ValueError:
             raise HTTPException(404,UNAVAILABLE) from None
         data=await _read(request,Completion)
         response.headers["Cache-Control"]="no-store"
-        return await run_in_threadpool(_mutate,config,_complete,token,command_id,data)
+        return await run_in_threadpool(_mutate,config,partial(_complete,resolve=resolve),token,command_id,data)
 
     return router
