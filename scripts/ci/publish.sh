@@ -7,8 +7,8 @@ version=$BUILD_VERSION
 tag="v$version"
 image="ghcr.io/${repo,,}"
 case "$GITHUB_REF_NAME" in
-  develop) alias=develop; draft_args=(--prerelease); release_args=(--prerelease --latest=false) ;;
-  main) alias=latest; draft_args=(); release_args=(--latest) ;;
+  develop) alias=develop; prerelease=true; latest=false ;;
+  main) alias=latest; prerelease=false; latest=true ;;
   *) echo "Canal não publicável" >&2; exit 1 ;;
 esac
 guard_head() {
@@ -49,6 +49,9 @@ lookup_release() {
 lookup_release
 release_exists=false
 if jq -e ". != null" "$out/release.json" >/dev/null; then release_exists=true; fi
+refresh_release() {
+  gh api "repos/$repo/releases/$release_id" >"$out/release.json"
+}
 release_meta() {
   jq -e --arg tag "$tag" --arg pin "$image@$expected" --arg sha "$sha" --arg alias "$alias" '
     .tag_name == $tag and .prerelease == ($alias == "develop") and
@@ -56,7 +59,6 @@ release_meta() {
   ' "$out/release.json" >/dev/null
 }
 asset_preflight() {
-  local release_id
   release_id=$(jq -er '.id | select(type=="number" and .>0)' "$out/release.json")
   gh api --paginate "repos/$repo/releases/$release_id/assets" | jq -esc 'add // []' >"$out/remote-assets.json"
   jq -e --argjson desired "$inventory" '
@@ -85,6 +87,37 @@ fi
 export REGISTRY_AUTH_FILE="$RUNNER_TEMP/ponto-auth.json"
 trap 'rm -f "$REGISTRY_AUTH_FILE"' EXIT
 printf '%s' "$GH_TOKEN" | skopeo login --authfile "$REGISTRY_AUTH_FILE" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+publish_companion() {
+  local archive="$1" destination="$2" digest
+  digest=$(manifest_digest "oci-archive:$archive")
+  if skopeo inspect --raw "$destination" >"$out/companion.remote" 2>"$out/companion.err"; then
+    test "sha256:$(sha256sum "$out/companion.remote" | cut -d' ' -f1)" = "$digest" || {
+      echo "Imagem auxiliar já existe com outro digest: $destination." >&2; exit 1; }
+  else
+    if ! grep -Eiq 'manifest unknown|name unknown|manifest_unknown|name_unknown|404 Not Found' "$out/companion.err"; then
+      cat "$out/companion.err" >&2; exit 1
+    fi
+    guard_head
+    skopeo copy --preserve-digests "oci-archive:$archive" "$destination"
+  fi
+  test "$(manifest_digest "$destination")" = "$digest"
+  printf '%s → %s\n' "${destination#docker://}" "$digest" >>"$GITHUB_STEP_SUMMARY"
+}
+if [[ -f "$out/base.tar" ]]; then
+  key=$(cat "$out/RUNTIME-KEY")
+  [[ "$key" =~ ^[a-f0-9]{64}$ ]]
+  publish_companion "$out/base.tar" "docker://$image-base:sha-$key"
+fi
+if [[ -f "$out/objects.tar" ]]; then
+  objects_digest=$(manifest_digest "oci-archive:$out/objects.tar")
+  publish_companion "$out/objects.tar" "docker://$image-minio:sha-${objects_digest#sha256:}"
+fi
+if [[ -d "$out/mirrors" ]]; then
+  for service in postgres pgadmin redis; do
+    digest=$(manifest_digest "oci-archive:$out/mirrors/$service.tar")
+    publish_companion "$out/mirrors/$service.tar" "docker://$image-$service:sha-${digest#sha256:}"
+  done
+fi
 versioned="docker://$image:$version"
 if skopeo inspect --raw "$versioned" >"$out/manifest.remote" 2>"$out/registry.err"; then
   read -r raw _ < <(sha256sum "$out/manifest.remote")
@@ -113,24 +146,31 @@ fi
 if [[ "$release_exists" == false ]]; then
   guard_head
   printf 'Imagem Linux amd64 validada (Web e worker).\n\n%s\nCommit: %s\n\nAnexos: pacote offline do canal publicado, manifesto e SHA256SUMS.\n' "$pinned" "$sha" >"$out/notes.md"
-  gh release create "$tag" --verify-tag --draft --title "Ponto Manager Web $tag" --notes-file "$out/notes.md" "${draft_args[@]}" --repo "$repo"
-  lookup_release
-  release_meta
+  gh api --method POST "repos/$repo/releases" \
+    --field "tag_name=$tag" --field "target_commitish=$sha" \
+    --field "name=Ponto Manager Web $tag" --field "body=@$out/notes.md" \
+    --field draft=true --field "prerelease=$prerelease" -f make_latest=false >"$out/release.json"
+  release_meta || { echo "A API criou um rascunho com metadados incompatíveis: verifique o release antes de repetir." >&2; exit 1; }
   asset_preflight
 fi
 while IFS= read -r name; do
   if ! jq -e --arg name "$name" 'any(.[]; .name==$name)' "$out/remote-assets.json" >/dev/null; then
     guard_head
-    gh release upload "$tag" "$assetdir/$name" --repo "$repo"
+    [[ "$name" =~ ^ponto-fastapi-[a-zA-Z0-9._-]+$ ]]
+    printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | \
+      curl --config - --fail-with-body --silent --show-error --request POST \
+        -H 'Content-Type: application/octet-stream' --data-binary "@$assetdir/$name" \
+        "https://uploads.github.com/repos/$repo/releases/$release_id/assets?name=$name" >/dev/null
   fi
 done < <(jq -r 'keys[]' <<<"$inventory")
 asset_preflight
 assets_complete
 if jq -e '.draft == true' "$out/release.json" >/dev/null; then
   guard_head
-  gh release edit "$tag" --draft=false "${release_args[@]}" --repo "$repo"
+  gh api --method PATCH "repos/$repo/releases/$release_id" --field draft=false \
+    --field "prerelease=$prerelease" -f "make_latest=$latest" >/dev/null
 fi
-lookup_release
+refresh_release
 release_meta
 jq -e '.draft == false' "$out/release.json" >/dev/null
 guard_head

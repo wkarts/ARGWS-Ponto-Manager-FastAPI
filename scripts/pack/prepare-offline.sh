@@ -35,10 +35,9 @@ for profile in homologacao producao; do
   cp compose.objects.yaml "$pack/"
   mkdir -p "$pack/scripts/deploy"
   cp scripts/deploy/object-transfer.sh "$pack/scripts/deploy/"
-  (cd "$pack" && sha256sum \
-    .env.example ponto-linux-amd64.docker.tar.gz IMAGE-ID IMAGE-TAG IMAGE-MANIFEST-SHA256 VERSAO REVISAO \
-    "compose.$profile.yaml" compose.offline.yaml PERFIL.md ORIGEM-DO-PERFIL.md load-offline.sh INSTALAR.md LEIA-ME.md INFRAESTRUTURA.md \
-    db-admin.sh BACKUP-RESTAURACAO.md PONTE-OPERACOES-REP.md compose.objects.yaml scripts/deploy/object-transfer.sh > SHA256SUMS)
+  bash scripts/pack/objects-assets.sh "$handoff" "$pack" "ghcr.io/${GITHUB_REPOSITORY,,}"
+  (cd "$pack"; find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >"$dest/sha-$profile")
+  mv "$dest/sha-$profile" "$pack/SHA256SUMS"
   docker image rm "$local_image" >/dev/null
   bash "$pack/load-offline.sh"
   bash scripts/pack/verify-offline-profile.sh "$pack" "$profile"

@@ -31,6 +31,9 @@ jobs:
         run: python3 scripts/ci/release.py
   validate:
     needs: prepare
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/validate.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
@@ -52,7 +55,7 @@ jobs:
       - name: Montar e testar anexos do canal a partir do OCI validado
         env:
           BUILD_VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash scripts/pack/prepare-release.sh "$RUNNER_TEMP/handoff"
+        run: bash scripts/infra/prepare-pg-release.sh "$RUNNER_TEMP/handoff"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets-${{ github.sha }}

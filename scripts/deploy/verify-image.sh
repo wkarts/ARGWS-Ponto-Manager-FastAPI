@@ -72,13 +72,15 @@ export PONTO_WEB_DATA_DIR="$tmp/restored"
 probe verify
 probe_tls persist
 echo "Restauração de backup comprovada em volume descartável independente."
-if [[ -n "${PONTO_OBJECT_IMAGE:-}" ]]; then
+if [[ -n "${PONTO_OBJECT_IMAGE:-}" && "${PONTO_REGISTRY_HANDOFF:-false}" != true ]]; then
   bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
 else
   object_tag=$(bash scripts/deploy/build-objects-qa.sh)
-  # No public mirror is assumed; this image stays only in the isolated runner.
+  # Validate the exact MinIO bytes before allowing any release or offline use.
   PONTO_OBJECT_IMAGE="$object_tag" PONTO_OBJECT_LOCAL_QA=1 \
     bash scripts/deploy/verify-objects.sh "$tmp/data/snapshot-probe.sqlite" "$backup"
+  skopeo copy --format oci "docker-daemon:$object_tag" "oci-archive:$handoff/objects.tar:objects"
+  (cd "$handoff"; sha256sum objects.tar >> SHA256SUMS)
   docker image rm "$object_tag" >/dev/null
 fi
 "${compose[@]}" --profile worker up -d --no-build --wait --wait-timeout 90
