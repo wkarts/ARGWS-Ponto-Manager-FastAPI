@@ -153,7 +153,7 @@ def view(db, company, employee, month, start=None, end=None):
     # feriado/ausência sem batida ainda é um fato e guarda a linha neutra.
     from .organization import holidays_for
     holidays = holidays_for(db, scope[0], scope[1], *bounds)
-    absences = list(db.execute("SELECT start,end FROM absence WHERE employee_id=? AND start<=? AND end>=?",
+    absences = list(db.execute("SELECT start,\"end\" FROM absence WHERE employee_id=? AND start<=? AND \"end\" >=?",
                               (scope[1],bounds[1],bounds[0])))
     relevant = [d for d in days if d["expected"] or d["planned"] or d["punches"] or d["day"] in holidays or
                 any(r["start"] <= d["day"] <= r["end"] for r in absences)]
@@ -196,7 +196,7 @@ def view(db, company, employee, month, start=None, end=None):
 
 
 def _audit(db, scope, action, start, end, actor, reason, changes):
-    return db.execute("""INSERT INTO timebank_audit(company_id,employee_id,action,start,end,actor,reason,changes)
+    return db.execute("""INSERT INTO timebank_audit(company_id,employee_id,action,start,"end",actor,reason,changes)
         VALUES(?,?,?,?,?,?,?,?)""", (*scope, action,start,end,actor,reason,_json(changes))).lastrowid
 
 

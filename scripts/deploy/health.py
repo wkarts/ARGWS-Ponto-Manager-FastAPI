@@ -4,7 +4,6 @@ import os
 import sqlite3
 import sys
 import time
-from contextlib import closing
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
@@ -24,13 +23,16 @@ def check(service):
             raise ValueError("frontend ausente")
     else:
         raise ValueError("serviço inválido")
-    db = Path(os.environ["PONTO_WEB_DATABASE"])
-    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as connection:
+    from app.config import Config
+    from app.db import connect
+
+    with connect(Config.from_env().database, readonly=True) as connection:
         connection.execute("SELECT id FROM company LIMIT 1").fetchone()
 
 
 if __name__ == "__main__":
     try:
+        sys.path.insert(0, str(Path.cwd()))
         check(sys.argv[1])
     except (ValueError, OSError, sqlite3.Error, KeyError) as error:
         sys.exit(f"health: {type(error).__name__}")

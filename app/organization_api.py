@@ -157,13 +157,13 @@ def organization_router(config, actor, _authorize=None):
             return save_holiday(db,None,user,data)
 
     def set_holiday(db, company_id, holiday_id, active, user):
-        before = db.execute("""SELECT id,day,name,scope,department_id,active FROM org_holiday WHERE company_id IS ? AND id=?""",
-                            (company_id,holiday_id)).fetchone()
+        before = db.execute("""SELECT id,day,name,scope,department_id,active FROM org_holiday WHERE (company_id = ? OR (company_id IS NULL AND CAST(? AS BIGINT) IS NULL)) AND id=?""",
+                            (company_id,company_id,holiday_id)).fetchone()
         if not before:
             raise HTTPException(404,"Feriado indisponível.")
         after = dict(before) | {"active":active}
         if bool(before["active"]) != active:
-            db.execute("UPDATE org_holiday SET active=? WHERE company_id IS ? AND id=?",(active,company_id,holiday_id))
+            db.execute("UPDATE org_holiday SET active=? WHERE (company_id = ? OR (company_id IS NULL AND CAST(? AS BIGINT) IS NULL)) AND id=?",(active,company_id,company_id,holiday_id))
             audit(db,company_id,"holiday_status",holiday_id,user,dict(before),after)
         return after
 

@@ -148,7 +148,7 @@ def mount(api,config,actor,scope,person):
             if day<e["admitted"] or e["dismissed"] and day>e["dismissed"]:
                 raise HTTPException(422,"Data fora do vínculo.")
             require_open(db,employee_id,day)
-            if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND ? BETWEEN start AND end",
+            if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND ? BETWEEN start AND \"end\"",
                           (employee_id,day)).fetchone():
                 raise HTTPException(409,"Já existe ausência ou férias nesta data.")
             if db.execute("SELECT 1 FROM daily_allowance WHERE employee_id=? AND day=? AND void_at IS NULL",

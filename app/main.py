@@ -105,8 +105,8 @@ def create_app(config=None):
     @app.get("/api/v1/companies")
     def companies(user=Depends(actor)):
         with connect(config.database) as db:
-            rows = db.execute("""SELECT c.id,c.name,(? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)) AS whole_company
-                FROM company c WHERE ? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
+            rows = db.execute("""SELECT c.id,c.name,(? <> 0 OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)) AS whole_company
+                FROM company c WHERE ? <> 0 OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
                 OR EXISTS (SELECT 1 FROM establishment e JOIN establishment_grant g ON g.establishment_id=e.id
                     WHERE e.company_id=c.id AND g.username=?) ORDER BY c.name""", (user["administrator"],user["username"],user["administrator"],user["username"],user["username"]))
             return {"companies": [dict(row,whole_company=bool(row["whole_company"])) for row in rows], "administrator": bool(user["administrator"])}
@@ -150,7 +150,7 @@ def create_app(config=None):
             device_for(db, user, device_id)
             return [dict(r) for r in db.execute("""SELECT nsr,worker,occurred_at,local_day,
                 (SELECT decision FROM review r WHERE r.device_id=m.device_id AND r.nsr=m.nsr ORDER BY r.id DESC LIMIT 1) AS decision
-                FROM mark m WHERE device_id=? AND (? IS NULL OR local_day=?) AND nsr>? ORDER BY nsr LIMIT 500""",
+                FROM mark m WHERE device_id=? AND (CAST(? AS TEXT) IS NULL OR local_day=?) AND nsr>? ORDER BY nsr LIMIT 500""",
                 (device_id, day.isoformat() if day else None, day.isoformat() if day else None, after_nsr))]
 
     @app.post("/api/v1/devices/{device_id}/marks/{nsr}/review", status_code=201)

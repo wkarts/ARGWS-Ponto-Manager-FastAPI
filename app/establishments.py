@@ -104,14 +104,14 @@ def authorize_company(db, user, company_id, write=False):
 
 def device_allowed(db, user, establishment_id, write=False):
     return bool(db.execute("""SELECT 1 FROM establishment s WHERE s.id=? AND
-        (? OR EXISTS(SELECT 1 FROM establishment_grant g WHERE g.establishment_id=s.id
+        (? <> 0 OR EXISTS(SELECT 1 FROM establishment_grant g WHERE g.establishment_id=s.id
         AND g.username=? AND (?=0 OR g.role='operator')))""",
         (establishment_id,int(user["administrator"]),user["username"],int(write))).fetchone())
 
 
 def permitted_establishments(db, user, cid):
     return db.execute("""SELECT s.id,s.company_id,s.name,s.is_headquarters FROM establishment s WHERE s.company_id=?
-        AND (? OR EXISTS(SELECT 1 FROM establishment_grant g WHERE g.establishment_id=s.id AND g.username=?))
+        AND (? <> 0 OR EXISTS(SELECT 1 FROM establishment_grant g WHERE g.establishment_id=s.id AND g.username=?))
         ORDER BY s.is_headquarters DESC,s.name,s.id""",(cid,int(user["administrator"]),user["username"])).fetchall()
 
 
