@@ -65,8 +65,12 @@ jobs:
         run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
       - name: Instalar a imagem em stack efêmera, provar HTTPS e reinício persistente
         env:
-          PONTO_REGISTRY_HANDOFF: ${{ inputs.handoff }}
+          PONTO_REGISTRY_HANDOFF: "true"
         run: bash scripts/deploy/verify-image.sh "$RUNNER_TEMP/handoff"
+      - name: Construir espelhos fixados e provar a stack PostgreSQL/MinIO
+        run: |
+          bash scripts/infra/build-mirrors.sh "$RUNNER_TEMP/handoff"
+          bash scripts/infra/ci-postgres-stack.sh "$RUNNER_TEMP/handoff"
       - name: Provar montagem real dos anexos develop e main, sem publicar
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
         run: |
@@ -78,9 +82,21 @@ jobs:
             if [[ -f "$RUNNER_TEMP/handoff/objects.tar" ]]; then
               ln "$RUNNER_TEMP/handoff/objects.tar" "$trial/objects.tar"
             fi
-            env -u GH_TOKEN -u GITHUB_TOKEN GITHUB_REF_NAME="$channel" bash scripts/pack/prepare-release.sh "$trial"
+            ln -s "$RUNNER_TEMP/handoff/mirrors" "$trial/mirrors"
+            env -u GH_TOKEN -u GITHUB_TOKEN GITHUB_REF_NAME="$channel" bash scripts/infra/prepare-pg-release.sh "$trial"
+            mkdir -p "$RUNNER_TEMP/postgres-offline/$channel"
+            mv "$trial/release-assets/"* "$RUNNER_TEMP/postgres-offline/$channel/"
             rm -rf -- "$trial"
           done
+      - name: Entregar ZIPs PostgreSQL das duas bancadas
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ponto-postgres-perfis-ensaio-${{ github.sha }}
+          path: ${{ runner.temp }}/postgres-offline/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Guardar os mesmos bytes, somente para release desta execução
         if: inputs.handoff
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

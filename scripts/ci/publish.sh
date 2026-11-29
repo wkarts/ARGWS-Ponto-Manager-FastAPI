@@ -112,6 +112,12 @@ if [[ -f "$out/objects.tar" ]]; then
   objects_digest=$(manifest_digest "oci-archive:$out/objects.tar")
   publish_companion "$out/objects.tar" "docker://$image-minio:sha-${objects_digest#sha256:}"
 fi
+if [[ -d "$out/mirrors" ]]; then
+  for service in postgres pgadmin redis; do
+    digest=$(manifest_digest "oci-archive:$out/mirrors/$service.tar")
+    publish_companion "$out/mirrors/$service.tar" "docker://$image-$service:sha-${digest#sha256:}"
+  done
+fi
 versioned="docker://$image:$version"
 if skopeo inspect --raw "$versioned" >"$out/manifest.remote" 2>"$out/registry.err"; then
   read -r raw _ < <(sha256sum "$out/manifest.remote")
