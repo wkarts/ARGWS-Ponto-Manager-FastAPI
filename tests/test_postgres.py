@@ -282,3 +282,31 @@ def test_operational_objects_roundtrip(pg, backend, monkeypatch, tmp_path):
         if backend == "simulated":
             simulated[key] = b"x" * len(expected)
             assert request(client,"GET",f"{PATH}/{report.json()['id']}/download").status_code == 409
+
+
+def test_deployment_does_not_fall_back_when_postgres_or_s3_missing(monkeypatch, tmp_path):
+    monkeypatch.setenv("PONTO_WEB_REQUIRE_POSTGRES", "1")
+    monkeypatch.setenv("PONTO_WEB_REQUIRE_S3", "1")
+    monkeypatch.setenv("PONTO_WEB_DATABASE", str(tmp_path / "legacy.sqlite"))
+    monkeypatch.delenv("PONTO_WEB_POSTGRES_DSN_FILE", raising=False)
+    monkeypatch.setenv("PONTO_WEB_POSTGRES_DSN", "postgresql://ponto@postgres/ponto")
+    for name in ("ENDPOINT", "BUCKET", "ACCESS_KEY_FILE", "SECRET_KEY_FILE"):
+        monkeypatch.delenv("PONTO_WEB_S3_" + name, raising=False)
+    with pytest.raises(ValueError, match="MinIO/S3 obrigatório"):
+        Config.from_env()
+
+    user = tmp_path / "minio.user"
+    key = tmp_path / "minio.key"
+    user.write_text("sintetico")
+    key.write_text("credencial-sintetica")
+    for name, value in {"ENDPOINT":"http://objects:9000","BUCKET":"ponto-arquivos",
+                        "ACCESS_KEY_FILE":str(user),"SECRET_KEY_FILE":str(key)}.items():
+        monkeypatch.setenv("PONTO_WEB_S3_" + name, value)
+    target = Config.from_env().database
+    assert isinstance(target, PostgresTarget)
+    assert target.objects.bucket == "ponto-arquivos"
+    assert "credencial-sintetica" not in repr(target)
+    monkeypatch.delenv("PONTO_WEB_POSTGRES_DSN")
+    with pytest.raises(ValueError, match="exige PostgreSQL"):
+        Config.from_env()
+    assert not (tmp_path / "legacy.sqlite").exists()

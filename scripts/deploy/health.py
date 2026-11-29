@@ -24,9 +24,18 @@ def check(service):
     else:
         raise ValueError("serviço inválido")
     from app.config import Config
+    from app.db import connect
+    from app.postgres import PostgresTarget
     from app.worker import check_store
 
-    check_store(Config.from_env().database)
+    target = Config.from_env().database
+    if isinstance(target, PostgresTarget):
+        # New runtime checks PostgreSQL and the private object bucket.
+        check_store(target)
+    else:
+        # Keep the original independent probe for the legacy SQLite stack.
+        with connect(target, readonly=True) as connection:
+            connection.execute("SELECT id FROM company LIMIT 1").fetchone()
 
 
 if __name__ == "__main__":
