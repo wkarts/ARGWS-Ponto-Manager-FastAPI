@@ -1,0 +1,63 @@
+name: Validação FastAPI + Vue
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: 0.0.0-pr
+      handoff:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  web:
+    name: Testes, interface e imagem Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BUILD_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Compilar Vue/Vite e testar a aplicação real
+        run: |
+          npm --prefix frontend ci --no-audit --no-fund
+          npm --prefix frontend run build
+          npm --prefix frontend test --if-present
+          python -m pip install -r requirements-test.txt
+          python -m pip check
+          python -m pytest -q tests scripts/ci
+          docker compose -f compose.yaml config --quiet
+      - name: Cache do Chromium fixado para esta plataforma e lock
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ponto-web-chromium-ubuntu2404-${{ runner.arch }}-${{ hashFiles('scripts/ci/browser/package-lock.json') }}
+      - name: Provar o fluxo no Chromium com dados sintéticos
+        run: |
+          npm --prefix scripts/ci/browser ci --ignore-scripts --no-audit --no-fund
+          scripts/ci/browser/node_modules/.bin/playwright install --with-deps chromium
+          PLAYWRIGHT_MODULE="$PWD/scripts/ci/browser/node_modules/playwright" bash scripts/qa/browser-smoke.sh
+      - name: Preparar Skopeo
+        run: command -v skopeo || (sudo apt-get update -qq && sudo apt-get install -y skopeo)
+      - name: Build, ida e volta OCI e prova HTTP
+        run: bash scripts/ci/image.sh "$RUNNER_TEMP/handoff"
+      - name: Guardar os mesmos bytes, somente para release desta execução
+        if: inputs.handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validated-image-${{ github.sha }}
+          path: ${{ runner.temp }}/handoff/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0

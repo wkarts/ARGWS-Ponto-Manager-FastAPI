@@ -32,3 +32,13 @@ docker-compose.override.yml
 tmp/
 temp/
 *.tmp
+
+# Artefatos locais
+.venv/
+.pytest_cache/
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+app/static/

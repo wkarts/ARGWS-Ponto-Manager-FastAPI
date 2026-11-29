@@ -1,0 +1,32 @@
+services:
+  web:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:48150:8000"
+    volumes:
+      - data:/data
+    environment:
+      PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
+      PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
+      PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","python","-c","from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/live', timeout=4).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  worker:
+    profiles: ["worker"]
+    build: .
+    init: true
+    command: ["python","-m","app.worker"]
+    volumes:
+      - data:/data
+    environment:
+      PONTO_WEB_CONNECTOR_URL: ${PONTO_WEB_CONNECTOR_URL:-}
+      PONTO_WEB_CONNECTOR_KEY: ${PONTO_WEB_CONNECTOR_KEY:-}
+      PONTO_WEB_ALLOW_PRIVATE_HTTP: ${PONTO_WEB_ALLOW_PRIVATE_HTTP:-0}
+    restart: unless-stopped
+volumes:
+  data:

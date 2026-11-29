@@ -1,14 +1,5 @@
-# ARGWS-Ponto-Manager-FastAPI - Initial Setup
+# Inicialização do repositório
 
-Repositorio criado online e pre-configurado.
+O commit inicial reservou o repositório e um Dockerfile de exemplo. Essa etapa não comprova publicação da aplicação nem de um pacote. A visibilidade efetiva de código e imagens é definida no GitHub, não neste arquivo.
 
-## Configuracao inicial
-
-- Visibilidade do repositorio: private
-- Workflow Docker/GHCR criado
-- Dockerfile placeholder criado
-- Imagem GHCR prevista: ghcr.io/wkarts/ARGWS-Ponto-Manager-FastAPI:latest
-
-## Observacao
-
-O package Docker/GHCR so existira depois da primeira execucao bem-sucedida do workflow Docker.
+A aplicação e os fluxos que substituem o exemplo estão descritos no [README](../../README.md) e no [ciclo de releases](../../docs/RELEASE.md).

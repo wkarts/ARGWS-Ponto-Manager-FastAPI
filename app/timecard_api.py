@@ -1,0 +1,123 @@
+import csv
+import io
+import json
+import sqlite3
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+
+from .db import connect
+from .timecard import Absence, Closing, Employee, Holiday, MONTH, Schedule, card
+
+
+def router(config, actor, authorize):
+    api = APIRouter(prefix="/api/v1/companies/{company_id}")
+
+    def scope(db, user, cid, write=False):
+        may_write=authorize(db, user, cid, write)
+        c=db.execute("SELECT * FROM company WHERE id=?", (cid,)).fetchone()
+        if not c:
+            raise HTTPException(404,"Empresa indisponível")
+        return c,may_write
+
+    def person(db,cid,eid):
+        r=db.execute("SELECT * FROM employee WHERE company_id=? AND id=?", (cid,eid)).fetchone()
+        if not r:
+            raise HTTPException(404,"Colaborador indisponível")
+        return r
+
+    @api.get("/people")
+    def people(company_id:int,user=Depends(actor)):
+        with connect(config.database) as db:
+            _,may_write=scope(db,user,company_id)
+            return {"can_write":may_write,"people":[dict(r) for r in db.execute("SELECT id,name,identifier,admitted,dismissed FROM employee WHERE company_id=? ORDER BY name,id",(company_id,))]}
+
+    @api.post("/people",status_code=201)
+    def add_person(company_id:int,data:Employee,user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id,True)
+            try:
+                id_=db.execute("INSERT INTO employee(company_id,name,identifier,admitted,dismissed) VALUES (?,?,?,?,?)",
+                    (company_id,data.name,data.identifier,data.admitted.isoformat(),data.dismissed.isoformat() if data.dismissed else None)).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Identificador já cadastrado nesta empresa")
+            return {"id":id_}
+
+    @api.post("/people/{employee_id}/schedules",status_code=201)
+    def add_schedule(company_id:int,employee_id:int,data:Schedule,user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id,True); person(db,company_id,employee_id)
+            try:
+                rec=db.execute("INSERT INTO fixed_schedule(employee_id,effective,name,days,tolerance_in,tolerance_out,actor) VALUES (?,?,?,?,?,?,?)",
+                   (employee_id,data.effective.isoformat(),data.name,json.dumps([d.model_dump() for d in data.days]),data.tolerance_in,data.tolerance_out,user["username"])).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Já existe jornada com essa vigência")
+            return {"id":rec}
+
+    @api.post("/holidays",status_code=201)
+    def add_holiday(company_id:int,data:Holiday,user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id,True)
+            try:
+                rec=db.execute("INSERT INTO holiday(company_id,day,name,actor) VALUES (?,?,?,?)",
+                    (company_id,data.day.isoformat(),data.name,user["username"])).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409,"Já existe feriado nessa data")
+            return {"id":rec}
+
+    @api.post("/people/{employee_id}/absences",status_code=201)
+    def add_absence(company_id:int,employee_id:int,data:Absence,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            scope(db,user,company_id,True); person(db,company_id,employee_id)
+            if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND start<=? AND end>=?",(employee_id,data.end.isoformat(),data.start.isoformat())).fetchone():
+                raise HTTPException(409,"Sobreposição de ocorrências: confira o período")
+            rec=db.execute("INSERT INTO absence(employee_id,start,end,kind,reason,actor) VALUES (?,?,?,?,?,?)",
+                 (employee_id,data.start.isoformat(),data.end.isoformat(),data.kind,data.reason,user["username"])).lastrowid
+            return {"id":rec}
+
+    @api.get("/people/{employee_id}/card")
+    def timecard(company_id:int,employee_id:int,month:MONTH,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN")
+            c,_=scope(db,user,company_id); e=person(db,company_id,employee_id)
+            state,_,sha=card(db,c,e,month)
+            saved=db.execute("SELECT id,sha256,actor,created_at FROM closing WHERE employee_id=? AND month=?",(employee_id,month)).fetchone()
+            return {"card":state,"sha256":sha,"closing":dict(saved) if saved else None}
+
+    @api.post("/people/{employee_id}/close",status_code=201)
+    def close(company_id:int,employee_id:int,data:Closing,user=Depends(actor)):
+        with connect(config.database) as db:
+            db.execute("BEGIN IMMEDIATE")
+            c,_=scope(db,user,company_id,True); e=person(db,company_id,employee_id)
+            state,serial,sha=card(db,c,e,data.month)
+            if data.expected_hash!=sha:
+                raise HTTPException(409,"O cartão mudou. Atualize a conferência.")
+            if state["issues"] or not state["days"]:
+                raise HTTPException(409,"Competência vazia ou com pendências. Confira antes de fechar.")
+            prior=db.execute("SELECT id,sha256 FROM closing WHERE employee_id=? AND month=?",(employee_id,data.month)).fetchone()
+            if prior:
+                if prior["sha256"]==sha:
+                    return dict(prior)
+                raise HTTPException(409,"Existe fechamento anterior. O retrato original foi preservado.")
+            rec=db.execute("INSERT INTO closing(employee_id,month,snapshot,sha256,actor) VALUES (?,?,?,?,?)",
+                    (employee_id,data.month,serial,sha,user["username"])).lastrowid
+            return {"id":rec,"sha256":sha}
+
+    @api.get("/people/{employee_id}/closings/{closing_id}")
+    def closed(company_id:int,employee_id:int,closing_id:int,user=Depends(actor)):
+        with connect(config.database) as db:
+            scope(db,user,company_id); person(db,company_id,employee_id)
+            r=db.execute("SELECT id,snapshot,sha256,created_at,actor FROM closing WHERE employee_id=? AND id=?",(employee_id,closing_id)).fetchone()
+            if not r: raise HTTPException(404,"Fechamento indisponível")
+            return {"id":r["id"],"sha256":r["sha256"],"created_at":r["created_at"],"actor":r["actor"],"card":json.loads(r["snapshot"])}
+
+    @api.get("/people/{employee_id}/closings/{closing_id}/csv")
+    def closed_csv(company_id:int,employee_id:int,closing_id:int,user=Depends(actor)):
+        saved=closed(company_id,employee_id,closing_id,user)
+        stream=io.StringIO(newline=""); out=csv.writer(stream,delimiter=";")
+        out.writerow(["Data","Marcações","Previsto (min)","Trabalhado (min)","Saldo (min)","Extra (min)","Atraso (min)","Saída antecipada (min)"])
+        for d in saved["card"]["days"]:
+            out.writerow([d["day"]," / ".join(p["time"] for p in d["punches"]),*(d[k] for k in ("expected","worked","balance","extra","late","early"))])
+        return Response(stream.getvalue().encode("utf-8-sig"),media_type="text/csv",
+                  headers={"Content-Disposition":f'attachment; filename="cartao-conferencia-{closing_id}.csv"'})
+    return api
