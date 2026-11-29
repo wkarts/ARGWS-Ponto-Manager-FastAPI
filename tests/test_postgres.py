@@ -97,3 +97,46 @@ def test_migrations_scope_guard(pg):
                    (b,sid,"Negado","America/Bahia"))
     with connect(pg.database, readonly=True) as db:
         assert db.execute("SELECT count(*) FROM device").fetchone()[0] == 0
+
+
+def test_snapshot_migrates_content_and_sequence_without_sqlite_as_destination(pg, tmp_path):
+    from hashlib import file_digest
+    from app.postgres_admin import import_sqlite
+
+    path = tmp_path / "source.sqlite"
+    legacy = Config(path)
+    raw = line(1).encode()
+    with TestClient(create_app(legacy), base_url="https://testserver") as client:
+        with connect(path) as db:
+            a = db.execute("INSERT INTO company(name) VALUES ('Matriz antiga')").lastrowid
+            db.execute("INSERT INTO account(username,password_hash,administrator) VALUES (?,?,?)",
+                       ("write", hash_password(PASS), 0))
+            db.execute("INSERT INTO membership VALUES (?,?,?)", ("write",a,"operator"))
+            sid = headquarters_id(db,a)
+            db.execute("INSERT INTO establishment_grant VALUES (?,?,?)",("write",sid,"operator"))
+            first = db.execute("INSERT INTO device(company_id,name,connector_uuid,timezone) VALUES (?,?,?,?)",
+                               (a,"REP 1",UUID,"America/Bahia")).lastrowid
+            token = issue_receiver_token(db,sid)[0]
+        result = upload(client, raw, device=first)
+        assert result.status_code == 201, result.text
+        ident = result.json()["afd_id"]
+        pushed = push(client, token, delivery((line(1)+line(2)).encode()))
+        assert pushed.status_code in {200, 201}, pushed.text
+    with path.open("rb") as src:
+        digest = file_digest(src, "sha256").hexdigest()
+    with pytest.raises(ValueError, match="Hash divergente"):
+        import_sqlite(path, "0" * 64, pg.database)
+    counts = import_sqlite(path, digest, pg.database)
+    assert counts["afd"] == 2
+    assert counts["connector_push_delivery"] == counts["connector_command_delivery_ordinal"] == 1
+    with path.open("rb") as src:
+        assert file_digest(src, "sha256").hexdigest() == digest
+    with TestClient(create_app(pg), base_url="https://testserver") as client:
+        assert request(client,"GET",f"/devices/{first}/afd/{ident}").content == raw
+        assert request(client,"GET","/companies").json()["companies"][0]["id"] == a
+        with connect(pg.database) as db:
+            b = db.execute("INSERT INTO company(name) VALUES ('Nova')").lastrowid
+            assert b > a
+            assert headquarters_id(db,b) != sid
+    with pytest.raises(ValueError, match="sem dados"):
+        import_sqlite(path, digest, pg.database)
