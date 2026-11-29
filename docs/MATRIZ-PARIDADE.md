@@ -40,7 +40,7 @@ O inventário também deve contemplar comandos e efeitos que não aparecem nesta
 
 Para planejar a homologação, obtenha uma cópia SQLite consistente e offline por backup suportado pelo coletor antigo. Não copie apenas o arquivo principal com o sistema gravando WAL. Na árvore de desenvolvimento ou em contêiner isolado com o backup montado somente para leitura, execute `python -m app.migration_inspect caminho/backup.sqlite`. O utilitário não pede nomes de funcionários, senhas nem certificados e não imprime valores dos registros, apenas situação e contagem de tabelas conhecidas por área. Tabelas ausentes ficam explícitas; views e tabelas virtuais são ignoradas; arquivo não reconhecido ou com journal/WAL pendente é recusado. Isto **não** importa dados, garante compatibilidade nem substitui uma reconciliação supervisionada dos históricos.
 
-## Atualização na mesma PR de homologação
+## Registro das primeiras revisões da mesma PR de homologação
 
 A matriz histórica acima descreve a primeira revisão. Nesta revisão vieram o primeiro acesso e os cadastros operacionais no navegador, o organograma, feriados contextuais, jornadas diurnas avançadas selecionadas, aviso prévio delimitado, inclusão/anulação individual ou em lote, banco de horas de conferência, central de relatórios e instalação offline por imagem. Consulte os guias de cada área para critérios exatos: não há equivalência automática para todos os 44 itens. Exportações oficiais/relatórios REP, transposição validada de histórico, equipamentos reais, portabilidade integral de integrações, sessões granulares e todos os regimes/decisões contratuais continuam sujeitos a implementação e homologação. Nenhuma funcionalidade foi marcada para remoção.
 
@@ -62,3 +62,29 @@ A matriz histórica acima descreve a primeira revisão. Nesta revisão vieram o 
 | Backup e restauração | Cópia SQLite consistente, verificação de integridade e SHA-256, sem sobrescrita. A prova da imagem verifica recuperação em outro volume privado. [Guia](BACKUP-RESTAURACAO.md). | Calendário de retenção, cópia externa protegida e corte de produção dependem da operação. |
 
 **Arquitetura vigente de integração:** o transporte físico permanece local. O [receptor por estabelecimento](ESTABELECIMENTOS.md) aceita a entrega por HTTPS; o Conector busca comandos limitados de coleta em conexões HTTPS que ele mesmo inicia. Token é por local, sem URL de LAN ou segredo global na nuvem. A descrição de polling do servidor no inventário inicial é histórica e foi substituída por decisão expressa do proprietário.
+
+
+### Portabilidade do núcleo: evidências mais recentes e lacunas
+
+Referência legada leitora: commit `b62a12f2`. A prova usa casos sintéticos, código
+próprio no FastAPI e os mesmos contratos onde há evidência. A tabela registra
+equivalência funcional apenas no recorte indicado; itens em aberto não foram
+retirados. O conjunto de testes e o SHA do instalador ficam na execução do
+Actions da PR, e não se confundem com a compilação anterior.
+
+| Fluxo legado comprovado | Recorte testável nesta revisão | O que não pode ser presumido |
+|---|---|---|
+| Grade de seis horários e teclado (fase de fechamento do desktop) | [Grade mensal](TRATAMENTO-MARCACOES.md) com setas, Enter, remoção e edição no rascunho, confirmação atômica em lote, versões e marca bruta preservadas; ajuste individual para dia com mais de seis marcações. | Ajustar competência encerrada, reconstruir autoridade da marcação ou substituir o AFD. |
+| Carga prevista positiva independente dos pares (`jornada_dias.carga_prevista_minutos` na apuração) | Carga nominal diária opcional para semana fixa diurna; horas trabalhadas e pares originais permanecem separados. Zero/ausência mantém a soma dos horários. [Jornadas](JORNADAS.md). | Não aplicar a parâmetro nominal específico de turno na virada, 12×36 ou regra convencional sem evidência. |
+| Jornada atual por vínculo, substituída pelo cadastro seguinte | [Prévia e importação de jornada](MIGRACAO-JORNADA.md) em cópia local: uma grade diurna comprovada e uma vigência futura explícita, com recibo, autoria atual e validação de conflitos. | A origem guarda a jornada atual; não reconstrói automaticamente versões ou vigências antigas por timestamps. Escalas variáveis, perfis contextuais e lotes ambíguos não são transpostos. |
+| Apuração por datas ou competência (`apurar_periodo_internal`) | [Horas por período](RELATORIOS.md#horas-por-período) até 62 dias, uma ou mais competências, por pessoa/estado do vínculo, lote paginado, CSV, impressão e igualdade com cartão de origem. | Não gera histórico de saídas de todos os relatórios do desktop, folhas ou integrações de processamento em lote. |
+| Retrato mensal JSON e trilha disponível (`fechamentos_mensais`, `audit_logs`) | [Arquivo de fechamentos](MIGRACAO-FECHAMENTOS.md): prévia, importação e verificação em cópias; consulta e downloads separados por empresa/competência e papel, preservando bytes e hashes. | Versões sobrescritas não existem na origem; ela não permite reconstruir alguns atores. HTML histórico por caminho não é lido e não é substituído por documento gerado hoje. |
+| Implantação e prova de operação | Dois pacotes offline de PR com o mesmo conteúdo de imagem e perfis distintos, primeiro acesso por navegador, SQLite isolado e MinIO opcional exclusivo de backup. [Pacotes](OFFLINE.md). | Pacote do perfil produção não é release, GHCR publicado nem deploy. Teste hardware, TLS público, restauração de equipe e dados reais exigem bancada e autorização próprias. |
+
+**Pendências com requisito externo:** regras de adicionais e convenções, efeitos
+legais do banco e da escala, arquivos oficiais, amostras de hardware/firmware e
+uma cópia autorizada do histórico com declarações de aceitação. **Pendências de
+produto não substituídas pelos testes:** catálogo amplo de ocorrências e
+combinações, políticas configuráveis de vencimento/aprovação, gestão central
+de sessões/MFA/SSO, fila genérica de integrações, saídas completas de relatórios
+gerados e migração integral de cadastros, vigências, tratamentos e saldos.

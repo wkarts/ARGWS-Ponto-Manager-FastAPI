@@ -197,8 +197,8 @@ def card(db, company, employee, month):
         if not pair:
             continue
         row,pattern,params=pair
-        schedule_by_day[key]=(row,{w:v["times"] for w,v in pattern.items()},params)
         entry=pattern.get(d.isoweekday())
+        schedule_by_day[key]=(row,{w:v["times"] for w,v in pattern.items()},params,entry)
         if key < employee["admitted"] or employee["dismissed"] and key>employee["dismissed"]:
             continue
         if row["mode"]==ROTATION:
@@ -257,7 +257,7 @@ def card(db, company, employee, month):
             issues_today.append("Fusos distintos no mesmo dia")
         if s not in turns and len(set(times))!=len(times):
             issues_today.append("Horários coincidentes: conferir origem")
-        row, pattern, params = rules if rules else ({}, {}, {})
+        row, pattern, params, entry = rules if rules else ({}, {}, {}, None)
         plan = pattern.get(d.isoweekday(),[]) if active and s not in holidays else []
         label = holidays.get(s) or ("Jornada" if plan else "Folga")
         mode = row["mode"] if rules else None
@@ -331,7 +331,8 @@ def card(db, company, employee, month):
                     label="Jornada" if plan else "Folga"
             if len(offsets[s])>1:
                 issues_today.append("Mudança de deslocamento UTC no dia; conferir a duração real")
-        contractual = sum(minute(b)-minute(a) for a,b in zip(plan[::2],plan[1::2]))
+        nominal = entry.get("nominal_minutes") if entry and plan else None
+        contractual = nominal or sum(minute(b)-minute(a) for a,b in zip(plan[::2],plan[1::2]))
         credit_cap=0
         if has_notice:
             if absence:
@@ -349,11 +350,13 @@ def card(db, company, employee, month):
         if (mode or has_notice) and len(plan)==4 and len(times)==2:
             issues_today.append("Intervalo previsto sem dois pares de marcações")
         result = calc(plan,times,row["tolerance_in"] if rules else 0,row["tolerance_out"] if rules else 0)
-        if has_notice and not absence:
+        notice_applies = has_notice and not absence
+        if nominal or notice_applies:
             credit = min(credit_cap,max(0,contractual-result["worked"]))
             balance = result["worked"]+credit-contractual
             result.update(expected=contractual,balance=balance,extra=max(0,balance))
-            detail["notice_credit"]=credit
+            if notice_applies:
+                detail["notice_credit"]=credit
         if absence and absence["kind"]=="vacation":
             result = calc([],[],0,0); label="Férias"
         elif absence:

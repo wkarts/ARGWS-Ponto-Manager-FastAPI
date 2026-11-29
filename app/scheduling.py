@@ -32,9 +32,14 @@ class NightDay(CivilHours):
     weekday: int = Field(ge=1, le=7)
 
 
+class NominalDay(Day):
+    """A declared load is independent of the civil attendance clock."""
+    nominal_minutes: int | None = Field(default=None,strict=True,ge=0,le=1440)
+
+
 class AdvancedSchedule(Schedule):
     mode: Literal["weekly", "monthly_rest", "day_worker", "overnight", "rotation_12x36"]
-    days: list[Day | NightDay] = Field(default_factory=list, max_length=7)
+    days: list[NominalDay | NightDay] = Field(default_factory=list, max_length=7)
     timezone: Annotated[str, StringConstraints(max_length=80)] | None = None
     margin: int | None = Field(default=None,ge=0,le=180)
     rest_weekday: int | None = Field(default=None, ge=1, le=7)
@@ -129,7 +134,7 @@ def mount(api, config, actor, scope, person):
                 raise HTTPException(422,"Vigência fora do vínculo.")
             try:
                 key = db.execute("""INSERT INTO fixed_schedule(employee_id,effective,name,days,tolerance_in,tolerance_out,actor)
-                  VALUES (?,?,?,?,?,?,?)""",(employee_id,start,data.name,json.dumps([d.model_dump() for d in data.days]),
+                  VALUES (?,?,?,?,?,?,?)""",(employee_id,start,data.name,json.dumps([d.model_dump(exclude_none=True) for d in data.days]),
                                               data.tolerance_in,data.tolerance_out,user["username"])).lastrowid
             except sqlite3.IntegrityError:
                 raise HTTPException(409,"Já existe jornada com essa vigência")

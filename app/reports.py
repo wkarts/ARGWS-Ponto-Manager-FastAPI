@@ -80,6 +80,9 @@ CLOSINGS = """SELECT c.id,c.employee_id,c.snapshot,c.sha256,c.actor,c.created_at
 
 
 def mount(api, config, actor, scope, person):
+    from .legacy_closing_api import mount as mount_legacy
+    mount_legacy(api,config,actor,scope)
+
     @api.get("/reports/{kind}")
     def page(company_id:int, kind:Kind, month:MONTH, after:Cursor=0, limit:Limit=10,
              format:Format="json", user=Depends(actor)):

@@ -29,3 +29,11 @@ Escopo: `/api/v1/companies/{empresa}/people/{colaborador}/punch-amendments`.
 ```
 
 `void` referencia exclusivamente `manual_id`; `accept`/ `ignore` referenciam exclusivamente o par equipamento/NSR. A chave é única por colaborador e vinculada a autor e conteúdo normalizado. Retorno: `batch_id` e `count`. Conflitos e referências fora do escopo não inserem nenhum item. Este recurso trata a conferência operacional local; não emite arquivo fiscal, folha ou certificado de conformidade.
+
+## Grade mensal de seis batidas
+
+Na mesma aba, **Grade mensal** oferece a edição por célula demonstrada no desktop (seis batidas, foco por setas, Enter/Shift+Enter e Delete). Aqui limpar ou substituir prepara um rascunho: o lote exige fuso, motivo e confirmação explícita. A grade trata a **data civil da batida**, inclusive a madrugada posterior de plantão com virada. Em caso de mais de seis batidas, a grade indica quantas ficaram fora e bloqueia aquela linha; **Dia e lote** continua mostrando todas para tratamento. Dias fora do vínculo ou competência fechada não podem ser editados pela grade.
+
+A aplicação desconsidera/separa primeiro as marcações substituídas e inclui depois as novas manuais na mesma transação, mantendo o original e a auditoria já usada pelo tratamento diário. A competência inteira da grade tem uma impressão SHA-256; alterações de outro operador após a consulta exigem reconferência, sem gravar parcialmente. Em caso de resposta perdida, reenvio do mesmo lote mantém a mesma chave. O mês não é reaberto nem o AFD, NSR ou checkpoint alterados.
+
+API: `GET .../people/{colaborador}/punch-grid?month=2026-11` disponibiliza seis posições de cada dia e o hash; `POST .../punch-grid` recebe `month`, `request_key`, `expected_hash`, `timezone`, `reason` e `edits` de até 50 células (cada `{day,slot,time}`, com `time:null` para limpeza). O tratamento usa a foto da grade, não aceita NSR, horários ou pessoas ocultos na seleção, e exibe o respectivo lote na auditoria.

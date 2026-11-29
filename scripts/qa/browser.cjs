@@ -100,6 +100,7 @@ const assert = require("node:assert/strict");
   await require("../../tests/browser-schedules.cjs").overnight(page);
   await require("../../tests/browser-schedules.cjs").rotation(page);
   await require("../../tests/browser-close-batch.cjs")(page);
+  await require("../../tests/browser-period-hours.cjs")(page);
   await require("../../tests/browser-organization.cjs")(page);
   await require("../../tests/browser-manual.cjs")(page);
   await require("../../tests/browser-rep.cjs")(page);

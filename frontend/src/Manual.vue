@@ -1,10 +1,16 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
+import PunchGrid from "./PunchGrid.vue";
 const p=defineProps({ endpoint:String, month:String, api:Function, editable:Boolean, employeeName:String });
 const emit=defineEmits(["changed"]);
 const today=new Date(), localToday=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
 const day=ref(localToday.startsWith(p.month+"-")?localToday:p.month+"-01");
 const maxDay=computed(()=>p.month+"-"+(new Date(Number(p.month.slice(0,4)),Number(p.month.slice(5,7)),0)).getDate());
+const tab=ref("day"),grid=ref(null);
+function openTab(next){
+ if(tab.value==="grid"&&next!=="grid"&&grid.value?.hasDraft()&&!window.confirm("Sair da grade e descartar o rascunho?"))return;
+ tab.value=next;
+}
 const data=ref(null), action=ref("add"), target=ref(""), time=ref(""), reason=ref("");
 const zone=ref(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
 const queue=ref([]), requestKey=ref(""), message=ref(""), busy=ref(false), history=ref([]), before=ref(null);
@@ -27,7 +33,7 @@ async function load(append=false){
    data.value=result;before.value=result.next_before;history.value=append?[...history.value,...result.history]:result.history;
  }catch(e){if(stamp===seq)message.value=e.message;}
 }
-watch(day,()=>load());watch(action,()=>{target.value="";});onMounted(()=>load());
+watch(tab,v=>{if(v==="day")load();});watch(day,()=>load());watch(action,()=>{target.value="";});onMounted(()=>load());
 function stage(){
  if(!p.editable||!data.value||data.value.closed||busy.value||requestKey.value||queue.value.length>=100)return;
  const why=reason.value.trim(), a=action.value; if(why.length<3){message.value="Descreva o motivo em pelo menos três caracteres.";return;}
@@ -52,7 +58,10 @@ function describe(h){return h.manual_id?"Manual #"+h.manual_id:"Equipamento #"+h
 <template>
 <section aria-label="Ajustes de marcações"><header><span class="eyebrow">TRATAMENTO AUDITADO</span><h2>Ajustes de marcações</h2>
 <p>{{employeeName}} · {{month}}. Prepare uma alteração ou um lote. Os originais do AFD não são modificados.</p></header>
-<label>Consultar dia <input v-model="day" type="date" :min="month+'-01'" :max="maxDay" :disabled="busy" required></label>
+
+<div class="cardtabs" aria-label="Forma de tratamento"><button type="button" :aria-pressed="tab==='day'" @click="openTab('day')">Dia e lote</button><button type="button" :aria-pressed="tab==='grid'" @click="openTab('grid')">Grade mensal</button></div>
+<PunchGrid v-if="tab==='grid'" ref="grid" :key="month" :endpoint="p.endpoint" :month="month" :api="api" :editable="editable" @changed="emit('changed')"/>
+<template v-else><label>Consultar dia <input v-model="day" type="date" :min="month+'-01'" :max="maxDay" :disabled="busy" required></label>
 <p role="status">{{message}}</p>
 <template v-if="data">
 <p v-if="data.closed" role="note">Competência fechada. Os ajustes deste mês estão bloqueados.</p>
@@ -77,5 +86,5 @@ function describe(h){return h.manual_id?"Manual #"+h.manual_id:"Equipamento #"+h
 <details v-for="h in history" :key="h.id"><summary>Lote #{{h.id}} · {{h.actor}} · {{h.created_at}} UTC · {{h.changes.length}} alteração(ões)</summary>
 <ol><li v-for="row in h.changes" :key="row.position">{{names[row.action]}} · {{row.day}} {{row.time}} · {{describe(row)}} · {{row.reason}}</li></ol></details>
 <button v-if="before" :disabled="busy" @click="load(true)">Ver lotes anteriores</button>
-</template></section>
+</template></template></section>
 </template>

@@ -4,7 +4,7 @@ Aplicação web independente para conferência de jornadas e coleta de marcaçõ
 
 ## Instalar e usar no navegador
 
-Para instalar **antes do merge ou sem GHCR**, baixe o [pacote offline do Actions](docs/OFFLINE.md), carregue a imagem no mesmo daemon Docker usado pelo Dockge/Portainer e use o Compose fornecido no pacote, sem build nem pull.
+Para instalar **antes do merge ou sem GHCR**, baixe o [pacotes offline do Actions para homologação e ensaio de produção](docs/OFFLINE.md), carregue a imagem no mesmo daemon Docker usado pelo Dockge/Portainer e use o Compose fornecido no pacote, sem build nem pull.
 
 Para usar uma imagem disponível em registro no Dockge ou Portainer (Docker Standalone/Compose v2), siga [Instalar e homologar](docs/INSTALAR.md) com o manifesto de imagem, volume persistente e segredo de primeiro acesso. Esse caminho **não exige compilar fontes nem cadastrar o primeiro usuário pela CLI**. Somente use uma imagem com digest efetivamente emitido pelo GitHub; a presença desta documentação não significa que uma imagem foi publicada.
 
@@ -52,9 +52,9 @@ Depois do primeiro acesso, abra o endereço normal do sistema e entre com usuár
 | --- | --- |
 | Administração e permissões | Instalação, login e saída no navegador, sessões revogadas ao trocar senha; empresas, operadores, vínculos e equipamentos pela interface. API Basic e Conector Bearer permanecem compatíveis. Não integra SSO/MFA nem gestão central de sessões por administrador. |
 | Coleta e importação | Upload, recuperação do original recebido, listagem, recepção HTTPS idempotente por estabelecimento, ingestão incremental, marcas e revisão auditável. |
-| Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. O registro original não é reescrito. |
+| Tratamento | Considerar/desconsiderar NSR; inclusão/anulação individual ou em lote com justificativa. Grade mensal de seis campos por dia com navegação por teclado e prévia do lote. O registro original não é reescrito. |
 | Conferência | Cadastro de colaborador por identificador de AFD e vínculo; vigências de jornada semanal fixa diurna (um ou dois pares por dia), feriados por contexto, férias e ausência justificada. Há regimes avançados de folga mensal e diarista e modalidades delimitadas de aviso. Turno com virada D/D+1 e plantões 12×36 diurnos/noturnos por data de referência são opt-in, com fuso e janela de atribuição explícitos; veja os limites em [Jornadas](docs/JORNADAS.md). |
-| Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. Há [prévia e fechamento atômico por seleção](docs/RELATORIOS.md#fechamento-por-seleção). |
+| Apuração e relatórios | Cartão mensal por colaborador com pares, esperado/trabalhado/saldo, atrasos, extras e saída antecipada. Impressão da versão exibida e CSV do fechamento de conferência por colaborador/mês. O relatório de horas permite recorte por data inclusive na virada da competência. Há [prévia e fechamento atômico por seleção](docs/RELATORIOS.md#fechamento-por-seleção). |
 | Banco de horas de conferência | Extrato por colaborador e recorte de uma competência; prévia, saldo anterior e acumulado, conciliação automática, ajuste, compensação parcial/total e estorno vinculados. Sem integração à folha nem fechamento operacional do banco. |
 | Exportação de cadastros REP | TXT da empresa e dos colaboradores em cinco perfis verificados contra o gerador desktop: [guia](docs/EXPORTACAO-REP.md). Não equivale a AFDT/AEJ nem a homologação no equipamento. |
 | Pendências de paridade | Adicionais noturnos, efeitos de convenção ou feriados em plantões 12×36, trocas dinâmicas não homologadas, contextos não cobertos, abonos complexos/cumulativos, regras contratuais do banco de horas, relatórios legais, homologação do dispositivo físico, diretório externo/SSO e MFA, administração centralizada de sessões, gestão administrativa completa, integrações genéricas e transposição do histórico além dos subconjuntos supervisionados. Não use jornada fixa para simular essas regras. |
@@ -105,3 +105,5 @@ O [painel de operação](docs/PAINEL-OPERACAO.md) mostra marcações, recebiment
 
 
 [Matriz e filiais](docs/ESTABELECIMENTOS.md): o token de recepção é independente por unidade. Um operador autorizado pode **solicitar** uma coleta; a solicitação fica na fila e só chega ao Conector quando ele mesmo faz a consulta HTTPS de saída. Nenhum serviço da nuvem abre conexão na LAN. Veja o contrato dos comandos em [ponte de coleta](docs/COMANDOS-CONECTOR.md). O [Bridge v2 de operações REP](docs/PONTE-OPERACOES-REP.md) estende a ponte em catálogo explícito, com autorização local, sem encaminhar rotas arbitrárias.
+
+A [migração de jornada](docs/MIGRACAO-JORNADA.md) exige provar os vínculos atuais e definir a vigência futura de uma semana fixa diurna, sem retroagir. A [migração de fechamentos legados](docs/MIGRACAO-FECHAMENTOS.md) preserva o JSON e a trilha disponível em arquivo histórico separado; não cria um fechamento nativo nem importa arquivos HTML de caminhos do desktop.

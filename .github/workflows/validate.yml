@@ -76,13 +76,26 @@ jobs:
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: bash scripts/pack/prepare-offline.sh "$RUNNER_TEMP/ponto-offline"
-      - name: Entregar instalador offline de homologação (sem push ou deploy)
+        run: bash scripts/pack/prepare-offline.sh "$RUNNER_TEMP/ponto-offline" "$RUNNER_TEMP/handoff"
+
+      - name: Entregar pacote offline de homologação
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ponto-fastapi-offline-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/ponto-offline/
+          name: ponto-fastapi-homologacao-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ponto-offline/homologacao/
+          include-hidden-files: true
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+      - name: Entregar pacote offline do perfil produção (ensaio; não é release)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.handoff == false
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ponto-fastapi-producao-ensaio-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/ponto-offline/producao/
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
           overwrite: true

@@ -86,6 +86,8 @@ def initialize(path: Path):
         db.executescript(ORG_SCHEMA)
         from .manual import MANUAL_SCHEMA
         db.executescript(MANUAL_SCHEMA)
+        from .punch_grid import SCHEMA as GRID_SCHEMA
+        db.executescript(GRID_SCHEMA)
         from .admin import SCHEMA as ADMIN_SCHEMA
         db.executescript(ADMIN_SCHEMA)
         from .timebank import BANK_SCHEMA

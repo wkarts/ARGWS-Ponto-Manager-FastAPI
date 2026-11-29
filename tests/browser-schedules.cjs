@@ -14,11 +14,14 @@ module.exports = async function checkSchedules(page) {
   await page.getByLabel("Válida a partir de").fill("2026-12-01");
   await page.getByLabel("Regime").selectOption("monthly_rest");
   await page.getByLabel("Dia das folgas").selectOption("2");
+  await page.getByText("Carga nominal por dia (opcional)",{exact:true}).click();
+  await page.getByLabel("Segunda · Minutos previstos").fill("420");
   await page.getByRole("button",{name:"Salvar vigência"}).click();
   await page.getByText("Registro salvo no vínculo.").waitFor();
   await page.getByText("Consultar vigências e aviso",{exact:true}).click();
   await page.getByText("2026-12-01 · Semana com folga de teste · Folga mensal",{exact:true}).click();
   await page.getByText("2 folga(s) · Terça · alternadas",{exact:true}).waitFor();
+  await page.getByText("Carga nominal: 420 min",{exact:false}).waitFor();
   await page.setViewportSize({width:375,height:760});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===window.innerWidth));
   if(process.env.PONTO_SMOKE_OUT)await page.screenshot({path:process.env.PONTO_SMOKE_OUT+"/jornadas-mobile.png"});
@@ -36,6 +39,8 @@ module.exports = async function checkSchedules(page) {
   await page.getByRole("button",{name:"Cartão",exact:true}).click();
   await page.getByLabel("Competência").fill("2026-12");
   await page.getByText("Folga mensal alternada",{exact:true}).first().waitFor();
+  await page.getByRole("row").filter({has:page.getByRole("cell",{name:"2026-12-07",exact:true})})
+    .getByRole("cell",{name:"7:00",exact:true}).waitFor();
   await page.getByText("Aviso prévio: redução de 2 horas",{exact:false}).first().waitFor();
 };
 

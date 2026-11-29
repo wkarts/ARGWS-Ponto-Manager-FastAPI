@@ -1,12 +1,14 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import CloseBatch from "./CloseBatch.vue";
+import LegacyClosings from "./LegacyClosings.vue";
+import PeriodHours from "./PeriodHours.vue";
 const props=defineProps({company:{type:[Number,String],required:true},api:{type:Function,required:true}});
 const titles={hours:"Horas",issues:"Pendências",closings:"Arquivo de fechamentos"};
 const metrics={expected:"Previsto",worked:"Trabalhado",balance:"Saldo",extra:"Extra",late:"Atraso",early:"Saída antecipada"};
 const date=new Date(), month=ref(date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0"));
 const kind=ref("hours"), cursor=ref(0), history=ref([]), limit=ref(10);
-const batch=ref(false);
+const batch=ref(false),legacy=ref(false),period=ref(false);
 const data=ref(null), detail=ref(null), busy=ref(false), pending=ref(false), message=ref("");
 const path=computed(()=>"/companies/"+props.company+"/reports/"+kind.value);
 const params=computed(()=>new URLSearchParams({month:month.value,after:String(cursor.value),limit:String(limit.value)}).toString());
@@ -15,7 +17,8 @@ const duration=(n)=>{const v=Math.abs(n);return (n<0?"−":"")+Math.floor(v/60)+
 let version=0,detailVersion=0;
 async function load(){
  const id=++version;++detailVersion;data.value=null;detail.value=null;message.value="";pending.value=false;busy.value=true;
- try {if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value)){message.value="Selecione a competência.";return;}
+ try {if(batch.value||legacy.value||period.value)return;
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value)){message.value="Selecione a competência.";return;}
  const r=await props.api(path.value+"?"+params.value);if(id===version)data.value=r;}
  catch(e){if(id===version)message.value=e.message;}finally{if(id===version)busy.value=false;}
 }
@@ -28,6 +31,7 @@ async function show(row){
 function next(){if(data.value?.next_after!=null){history.value.push(cursor.value);cursor.value=data.value.next_after;load();}}
 function prev(){if(history.value.length){cursor.value=history.value.pop();load();}}
 function reset(){history.value=[];cursor.value=0;load();}
+function area(value){batch.value=value==="batch";legacy.value=value==="legacy";period.value=value==="period";reset();}
 function closeDetail(){++detailVersion;pending.value=false;detail.value=null;message.value="";}
 function printReport(){window.print();}
 watch(()=>[props.company,kind.value,month.value,limit.value],reset,{immediate:true,flush:"sync"});
@@ -37,14 +41,16 @@ watch(()=>[props.company,kind.value,month.value,limit.value],reset,{immediate:tr
 <section class="reports" aria-label="Central de relatórios">
  <span class="eyebrow">CONFERÊNCIA · EMPRESA ATIVA</span><h1>Relatórios operacionais</h1>
  <p>Consulte o cartão atual ou os retratos fechados. Estes relatórios não são exportações legais de REP nem folha de pagamento.</p>
- <div class="cardtabs print-hide"><button type="button" :aria-pressed="!batch" @click="batch=false;reset()">Consultar relatórios</button> <button type="button" :aria-pressed="batch" @click="batch=true">Fechamento em lote</button></div>
- <div class="scope print-hide"><label v-if="!batch">Relatório<select aria-label="Tipo de relatório" v-model="kind"><option v-for="(title,k) in titles" :value="k" :key="k">{{title}}</option></select></label>
+ <div class="cardtabs print-hide"><button type="button" :aria-pressed="!batch&&!legacy&&!period" @click="area('current')">Consultar relatórios</button> <button type="button" :aria-pressed="batch" @click="area('batch')">Fechamento em lote</button> <button type="button" :aria-pressed="legacy" @click="area('legacy')">Histórico do desktop</button> <button type="button" :aria-pressed="period" @click="area('period')">Horas por período</button></div>
+ <div v-if="!period" class="scope print-hide"><label v-if="!batch && !legacy && !period">Relatório<select aria-label="Tipo de relatório" v-model="kind"><option v-for="(title,k) in titles" :value="k" :key="k">{{title}}</option></select></label>
  <label>Competência<input type="month" v-model="month" required></label>
- <label v-if="!batch">Itens por lote<select aria-label="Itens por lote" v-model.number="limit"><option v-for="v in [5,10,25]" :key="v">{{v}}</option></select></label>
- <button v-if="!batch" type="button" :disabled="busy" @click="reset">Atualizar relatório</button></div>
+ <label v-if="!batch && !legacy && !period">Itens por lote<select aria-label="Itens por lote" v-model.number="limit"><option v-for="v in [5,10,25]" :key="v">{{v}}</option></select></label>
+ <button v-if="!batch && !legacy && !period" type="button" :disabled="busy" @click="reset">Atualizar relatório</button></div>
  <CloseBatch v-if="batch && month" :key="company+'-'+month" :company="company" :month="month" :api="api"/>
- <p v-if="!batch" role="status">{{message||(busy?"Consultando…":pending?"Abrindo detalhe…":"")}}</p>
- <article v-if="!batch && data" class="content">
+ <LegacyClosings v-if="legacy && month" :company="company" :month="month" :api="api"/>
+ <PeriodHours v-if="period && month" :key="company+'-'+month" :company="company" :month="month" :api="api"/>
+ <p v-if="!batch && !legacy && !period" role="status">{{message||(busy?"Consultando…":pending?"Abrindo detalhe…":"")}}</p>
+ <article v-if="!batch && !legacy && !period && data" class="content">
  <span class="eyebrow">{{kind==='closings'?'RETRATOS FECHADOS':'CARTÃO ATUAL'}} · {{month}}</span>
  <h2>{{titles[kind]}} · {{data.company}}</h2>
  <div class="tools print-hide"><button v-if="detail" @click="closeDetail">Voltar ao lote</button>

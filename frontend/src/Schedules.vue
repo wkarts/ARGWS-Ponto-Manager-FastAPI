@@ -5,7 +5,7 @@ const weekdays=["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"
 const names={fixed:"Fixa diurna",weekly:"Semana por dia",monthly_rest:"Folga mensal",day_worker:"Diarista",overnight:"Turno com virada",rotation_12x36:"Escala 12×36"};
 const noticeNames={worked:"Trabalhado",paid_release:"Dispensa integral",reduce_start:"Empregador: redução de 2 h no início",reduce_end:"Empregador: redução de 2 h no fim"};
 const form=ref({name:"",effective:"",mode:"weekly",tolerance_in:5,tolerance_out:5,rest_weekday:6,rests:2,alternate:true,weekly_limit:2,timezone:"America/Bahia",margin:60});
-const days=ref(weekdays.map((_,i)=>({on:i<5,times:["08:00","12:00","13:00","17:00"],offsets:[0,0,0,0]})));
+const days=ref(weekdays.map((_,i)=>({on:i<5,times:["08:00","12:00","13:00","17:00"],offsets:[0,0,0,0],nominal_minutes:""})));
 const rotation=ref({anchor:"",times:["19:00","07:00"],offsets:[0,1]});
 const notice=ref({start:"",end:"",work_through:"",arrangement:"worked",reason:""});
 const history=ref(null),busy=ref(false),msg=ref(""),section=ref("schedule");
@@ -26,7 +26,9 @@ async function save(){
   let payload,path;
   if(section.value==="schedule"){
    const {name,effective,mode,tolerance_in,tolerance_out,rests,rest_weekday,alternate,weekly_limit,timezone,margin}=form.value;
-   const pattern=days.value.flatMap((d,i)=>d.on?[{weekday:i+1,times:d.times,...(mode==="overnight"?{offsets:d.offsets.slice(0,d.times.length)}:{})}]:[]);
+   const pattern=days.value.flatMap((d,i)=>d.on?[{weekday:i+1,times:d.times,...(mode==="overnight"
+    ? {offsets:d.offsets.slice(0,d.times.length)}
+    : d.nominal_minutes!=="" ? {nominal_minutes:d.nominal_minutes} : {})}]:[]);
    if(mode!=="rotation_12x36" && !pattern.length)throw Error("Selecione ao menos um dia de trabalho.");
    if(mode==="monthly_rest" && !days.value[rest_weekday-1].on)throw Error("O dia da folga mensal precisa estar marcado na semana.");
    payload={name,effective,mode,tolerance_in,tolerance_out};
@@ -52,7 +54,7 @@ async function save(){
 <p v-if="history && !history.schedules.length">Nenhuma jornada neste vínculo.</p>
 <details v-for="r in history?.schedules" :key="r.id"><summary>{{r.effective}} · {{r.name}} · {{names[r.mode]}}</summary>
 <p v-if="r.mode==='rotation_12x36'">Plantão de referência: {{r.anchor}} · {{r.rotation.times.map((h,i)=>h+(r.rotation.offsets[i]?" (D+1)":"")).join(" / ")}}</p>
-<ul v-else><li v-for="d in r.days" :key="d.weekday">{{weekdays[d.weekday-1]}}: {{d.times.map((h,i)=>h+(d.offsets?.[i]?" (D+1)":"")).join(" / ")}}</li></ul>
+<ul v-else><li v-for="d in r.days" :key="d.weekday">{{weekdays[d.weekday-1]}}: {{d.times.map((h,i)=>h+(d.offsets?.[i]?" (D+1)":"")).join(" / ")}}<span v-if="d.nominal_minutes"> · Carga nominal: {{d.nominal_minutes}} min</span></li></ul>
 <p>Tolerância entrada/saída: {{r.tolerance_in}}/{{r.tolerance_out}} min.</p>
 <p v-if="['overnight','rotation_12x36'].includes(r.mode)">Fuso {{r.timezone}} · Margem de registro {{r.margin}} min.</p>
 <p v-if="r.mode==='day_worker'">Limite de {{r.weekly_limit}} dia(s) por semana.</p>
@@ -74,6 +76,11 @@ async function save(){
 <label><input type="checkbox" v-model="d.on">{{weekdays[i]}}</label>
 <template v-if="d.on"><div class="point" v-for="(_,j) in d.times" :key="j"><label>{{j%2?'Saída':'Entrada'}} {{1+Math.floor(j/2)}}<input type="time" v-model="d.times[j]" required :aria-label="weekdays[i]+' '+(j%2?'saída':'entrada')+' '+(1+Math.floor(j/2))"></label><label v-if="form.mode==='overnight' && j">Dia desse horário<select v-model.number="d.offsets[j]" :aria-label="weekdays[i]+' dia do horário '+(j+1)"><option :value="0">D</option><option :value="1">D+1</option></select></label></div>
 <button type="button" @click="d.times=d.times.length===4?d.times.slice(0,2):[...d.times,'13:00','17:00']">{{d.times.length===4?'Remover 2º período':'Adicionar 2º período'}}</button></template></div></fieldset>
+<details v-if="!['overnight','rotation_12x36'].includes(form.mode)">
+<summary>Carga nominal por dia (opcional)</summary>
+<p>Use só se a carga contratual for diferente da soma dos horários. Não modifica batidas, intervalo ou tolerância.</p>
+<label v-for="(d,i) in days" v-show="d.on" :key="i">{{weekdays[i]}} · Minutos previstos<input type="number" min="0" max="1440" step="1" v-model.number="d.nominal_minutes" :disabled="!d.on" placeholder="Somar os horários"></label>
+</details>
 <template v-if="form.mode==='monthly_rest'"><label>Dia das folgas<select v-model.number="form.rest_weekday"><option v-for="(w,i) in weekdays" :value="i+1">{{w}}</option></select></label><label>Folgas por mês<input type="number" min="1" max="4" v-model.number="form.rests" required></label><label><input type="checkbox" v-model="form.alternate">Alternar ocorrências no mês</label><p>A folga mensal só se aplica na ausência de batidas.</p></template>
 <template v-if="form.mode==='day_worker'"><label>Limite de dias por semana<input type="number" min="1" max="7" required v-model.number="form.weekly_limit"></label><p>Se houver mais dias candidatos do que o limite, a semana completa (segunda a domingo) define as folgas sem batidas.</p></template>
 <label>Tolerância de entrada (min)<input type="number" min="0" max="120" required v-model.number="form.tolerance_in"></label><label>Tolerância de saída (min)<input type="number" min="0" max="120" required v-model.number="form.tolerance_out"></label>

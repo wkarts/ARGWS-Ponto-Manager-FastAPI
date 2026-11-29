@@ -23,3 +23,25 @@ Em **Relatórios → Fechamento em lote**, selecione a competência e até 25 co
 A confirmação confere novamente todas as pessoas, a competência, cada cartão e a integridade de retratos anteriores. Qualquer pendência ou mudança após a prévia recusa **todo** o lote. A competência só está habilitada após acabar em todos os fusos dos REPs cadastrados naquela empresa (ou `America/Bahia` sem REP). Mesmo assim uma janela de plantão ainda em curso permanece pendência do cartão. Retratos já fechados e idênticos são reconhecidos sem duplicação. A gravação do lote é atômica na mesma tabela de fechamentos, com ator, timestamp e SHA-256 individuais. Relatórios e CSV leem os mesmos documentos preservados. Não é fechamento financeiro de banco/folha.
 
 API sob `/api/v1/companies/{empresa}`: `POST /closing-batches/preview` recebe `month` e `employees` (IDs distintos); `POST /closing-batches` exige também `expected_hash`, devolvido na prévia. Não expanda os lotes por adivinhação de IDs; a seleção é explícita, limitada, e deve pertencer integralmente à empresa. Caso algum cartão já fechado divirja do atual, consulte a versão original; nenhum fluxo substitui o retrato.
+
+## Horas por período
+
+Em **Relatórios → Horas por período**, informe as datas inicial/final inclusivas
+(1 a 62 dias), opcionalmente o colaborador e o estado do vínculo na data final.
+O relatório usa o motor vigente de cada competência, mas soma somente os dias
+do recorte, inclusive quando atravessa um mês. Em turnos com virada, a data de
+atribuição permanece a do início da jornada, como no cartão.
+
+Cada lote consulta até dez colaboradores; CSV e impressão exibem apenas o lote
+aberto. Pendências contam dias com necessidade de conferência, não faltas. O
+estado do vínculo deriva de admissão/desligamento; não é cópia de uma antiga
+flag de cadastro. A consulta é ao cartão atual e não recalcula retratos já
+fechados, escreve banco de horas nem gera folha. O CSV recalcula o recorte na
+hora do download; compare com a versão imutável quando a finalidade for auditoria.
+
+Contrato: `GET /api/v1/companies/{id}/period-hours?start=AAAA-MM-DD&end=AAAA-MM-DD`
+com `employee_id`, `status=all|active|inactive`, `after`, `limit` ou `format=csv`
+opcionais. A lista expõe os SHA-256 dos cartões mensais que compõem cada linha.
+Adaptação do recorte demonstrado em `apurar_periodo_internal` do desktop de
+referência; não reproduz as saídas ou regras de cálculo que o cartão web ainda
+não suporta.

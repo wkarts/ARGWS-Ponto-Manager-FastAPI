@@ -182,12 +182,16 @@ def router(config, actor, _authorize=None):
     scheduling.mount(api,config,actor,scope,person)
     from . import manual_api
     manual_api.mount(api,config,actor,scope,person)
+    from . import punch_grid
+    punch_grid.mount(api,config,actor,scope,person)
     from . import rep_export_api
     rep_export_api.mount(api,config,actor,scope,person)
     from . import close_batch
     close_batch.mount(api,config,actor,scope)
     from . import reports
     reports.mount(api,config,actor,scope,person)
+    from . import period_hours
+    period_hours.mount(api,config,actor,scope,person)
     from . import allowances
     allowances.mount(api,config,actor,scope,person)
     return api
