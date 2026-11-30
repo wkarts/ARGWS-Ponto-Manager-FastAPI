@@ -33,6 +33,16 @@ YAML
 dc=(docker compose -f deploy/postgres/compose.yaml -f "$root/fixture.yaml" -p "$project")
 trap cleanup EXIT
 sudo python3 scripts/infra/init-stack-secrets.py "$PONTO_SECRET_DIR"
+# Exercise leading hyphens deterministically using only disposable CI secrets.
+sudo python3 - "$PONTO_SECRET_DIR" <<'PY'
+from pathlib import Path
+import sys
+
+root = Path(sys.argv[1])
+for relative in ("minio/root.password", "app/s3.password"):
+    path = root / relative
+    path.write_text("-" + path.read_text(encoding="utf-8"), encoding="utf-8")
+PY
 skopeo copy "oci-archive:$handoff/objects.tar" "docker-daemon:$PONTO_MINIO_IMAGE"
 "${dc[@]}" --profile worker --profile tools --profile redis config --quiet
 "${dc[@]}" --profile worker --profile tools --profile redis up -d --wait --wait-timeout 160
