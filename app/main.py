@@ -4,12 +4,13 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import bootstrap, web_session
 from .afd import LIMIT, InvalidAfd, persist
+from .object_store import ObjectIntegrityError, ObjectUnavailable, read_file
 from .config import Config
 from . import operational_permissions as op
 from .db import connect, initialize
@@ -33,9 +34,20 @@ def create_app(config=None):
     @asynccontextmanager
     async def lifespan(app):
         initialize(config.database)
+        objects = getattr(config.database, "objects", None)
+        if objects:
+            objects.check()
         yield
 
     app = FastAPI(title="Ponto Manager Web", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    @app.exception_handler(ObjectUnavailable)
+    async def objects_unavailable(request, exc):
+        return JSONResponse({"detail": "Armazenamento de arquivos indisponível."}, status_code=503)
+
+    @app.exception_handler(ObjectIntegrityError)
+    async def objects_integrity(request, exc):
+        return JSONResponse({"detail": "A integridade do arquivo não pôde ser confirmada."}, status_code=409)
+
     static = Path(__file__).parent / "static"
     app.mount("/assets", StaticFiles(directory=static / "assets", check_dir=False), name="assets")
 
@@ -112,8 +124,8 @@ def create_app(config=None):
     @app.get("/api/v1/companies")
     def companies(user=Depends(actor)):
         with connect(config.database) as db:
-            rows = db.execute("""SELECT c.id,c.name,(? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)) AS whole_company
-                FROM company c WHERE ? OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
+            rows = db.execute("""SELECT c.id,c.name,(? <> 0 OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)) AS whole_company
+                FROM company c WHERE ? <> 0 OR EXISTS(SELECT 1 FROM membership m WHERE m.company_id=c.id AND m.username=?)
                 OR EXISTS (SELECT 1 FROM establishment e JOIN establishment_grant g ON g.establishment_id=e.id
                     WHERE e.company_id=c.id AND g.username=?) ORDER BY c.name""", (user["administrator"],user["username"],user["administrator"],user["username"],user["username"]))
             return {"companies": [dict(row,whole_company=bool(row["whole_company"])) for row in rows], "administrator": bool(user["administrator"])}
@@ -158,7 +170,7 @@ def create_app(config=None):
             device_for(db, user, device_id)
             return [dict(r) for r in db.execute("""SELECT nsr,worker,occurred_at,local_day,
                 (SELECT decision FROM review r WHERE r.device_id=m.device_id AND r.nsr=m.nsr ORDER BY r.id DESC LIMIT 1) AS decision
-                FROM mark m WHERE device_id=? AND (? IS NULL OR local_day=?) AND nsr>? ORDER BY nsr LIMIT 500""",
+                FROM mark m WHERE device_id=? AND (CAST(? AS TEXT) IS NULL OR local_day=?) AND nsr>? ORDER BY nsr LIMIT 500""",
                 (device_id, day.isoformat() if day else None, day.isoformat() if day else None, after_nsr))]
 
     @app.post("/api/v1/devices/{device_id}/marks/{nsr}/review", status_code=201)
@@ -189,11 +201,13 @@ def create_app(config=None):
     @app.get("/api/v1/devices/{device_id}/afd/{afd_id}")
     def afd_original(device_id: int, afd_id: int, user=Depends(actor)):
         with connect(config.database) as db:
-            device_for(db, user, device_id)
-            row = db.execute("SELECT original,sha256 FROM afd WHERE device_id=? AND id=?", (device_id, afd_id)).fetchone()
+            device = device_for(db, user, device_id)
+            metadata = ",object_key,object_size" if hasattr(db, "objects") else ""
+            row = db.execute(f"SELECT original,sha256{metadata} FROM afd WHERE device_id=? AND id=?", (device_id, afd_id)).fetchone()
             if not row:
                 raise HTTPException(404, "Arquivo indisponível")
-            return Response(row["original"], media_type="application/octet-stream",
+            raw = read_file(db, row, device["company_id"], "afd", "original")
+            return Response(raw, media_type="application/octet-stream",
                  headers={"Content-Disposition": f'attachment; filename="AFD-{afd_id}.txt"', "X-Content-SHA256": row["sha256"]})
 
     @app.post("/api/v1/devices/{device_id}/afd", status_code=201)

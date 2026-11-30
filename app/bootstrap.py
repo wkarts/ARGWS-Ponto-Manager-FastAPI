@@ -98,6 +98,9 @@ def _installed(db):
         return True
     # A criação da primeira conta sela esta instalação na mesma transação.
     # Mesmo a remoção externa de toda a tabela de contas não reabre o setup.
+    from .postgres import DB
+    if isinstance(db, DB):
+        return bool(db.execute("SELECT 1 FROM bootstrap_completed WHERE id=1").fetchone())
     return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bootstrap_completed'").fetchone()
                 and db.execute("SELECT 1 FROM bootstrap_completed WHERE id=1").fetchone())
 

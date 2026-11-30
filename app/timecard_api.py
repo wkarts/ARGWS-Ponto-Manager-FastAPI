@@ -76,9 +76,9 @@ def router(config, actor, _authorize=None):
             db.execute("BEGIN IMMEDIATE")
             scope(db,user,company_id,True); person(db,company_id,employee_id)
             op.require(db,user,company_id,op.TREAT)
-            if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND start<=? AND end>=?",(employee_id,data.end.isoformat(),data.start.isoformat())).fetchone():
+            if db.execute("SELECT 1 FROM absence WHERE employee_id=? AND start<=? AND \"end\" >=?",(employee_id,data.end.isoformat(),data.start.isoformat())).fetchone():
                 raise HTTPException(409,"Sobreposição de ocorrências: confira o período")
-            rec=db.execute("INSERT INTO absence(employee_id,start,end,kind,reason,actor) VALUES (?,?,?,?,?,?)",
+            rec=db.execute("INSERT INTO absence(employee_id,start,\"end\",kind,reason,actor) VALUES (?,?,?,?,?,?)",
                  (employee_id,data.start.isoformat(),data.end.isoformat(),data.kind,data.reason,user["username"])).lastrowid
             return {"id":rec}
 

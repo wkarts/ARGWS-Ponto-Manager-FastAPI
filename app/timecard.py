@@ -227,7 +227,7 @@ def card(db, company, employee, month):
     notice = db.execute("SELECT * FROM schedule_notice WHERE employee_id=?", (eid,)).fetchone()
     extended = night_report = rotation_report = False
     holidays = holidays_for(db,company["id"],eid,edge_lo,edge_hi)
-    absences = list(db.execute("SELECT * FROM absence WHERE employee_id=? AND start<=? AND end>=? ORDER BY id", (eid,edge_hi,edge_lo)))
+    absences = list(db.execute("SELECT * FROM absence WHERE employee_id=? AND start<=? AND \"end\" >=? ORDER BY id", (eid,edge_hi,edge_lo)))
     def absence_on(key):
         return next((r for r in absences if r["start"]<=key<=r["end"]),None)
     def punch_ref(item,shift=False):

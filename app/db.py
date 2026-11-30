@@ -2,6 +2,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import postgres
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS company (
@@ -58,8 +60,15 @@ CREATE INDEX IF NOT EXISTS job_ready ON job(status,available_at,id);
 
 
 @contextmanager
-def connect(path: Path):
-    connection = sqlite3.connect(path, timeout=5)
+def connect(path: Path | postgres.PostgresTarget, *, readonly=False):
+    if isinstance(path, postgres.PostgresTarget):
+        with postgres.connect(path, readonly=readonly) as connection:
+            yield connection
+        return
+    if readonly:
+        path = path.resolve().as_uri() + "?mode=ro"
+
+    connection = sqlite3.connect(path, timeout=5, uri=readonly)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys=ON")
     try:
@@ -69,7 +78,10 @@ def connect(path: Path):
         connection.close()
 
 
-def initialize(path: Path):
+def initialize(path: Path | postgres.PostgresTarget):
+    if isinstance(path, postgres.PostgresTarget):
+        postgres.initialize(path)
+        return
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with connect(path) as db:
         db.execute("PRAGMA journal_mode=WAL")

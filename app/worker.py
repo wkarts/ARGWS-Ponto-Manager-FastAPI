@@ -1,18 +1,21 @@
 """Optional read-only diagnostics companion. Never dials a Connector or dequeues device work."""
-from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
 import time
 
 from .config import Config
+from .db import connect
+from .object_store import ObjectUnavailable
 
 
 def check_store(path):
-    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
-        db.execute("PRAGMA query_only=ON")
+    with connect(path, readonly=True) as db:
         db.execute("SELECT id FROM company LIMIT 1").fetchone()
         db.execute("SELECT created_at FROM job ORDER BY id DESC LIMIT 1").fetchone()
+    objects = getattr(path, "objects", None)
+    if objects:
+        objects.check()
 
 
 def main():
@@ -21,7 +24,7 @@ def main():
     while True:
         try:
             check_store(config.database)
-        except (OSError,sqlite3.Error):
+        except (OSError,sqlite3.Error,ObjectUnavailable):
             pass  # No fresh successful probe. Container health detects a stale/missing marker.
         else:
             if marker:

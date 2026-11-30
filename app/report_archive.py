@@ -8,6 +8,7 @@ from fastapi import Depends, HTTPException, Path, Query, Response
 from pydantic import Field, StringConstraints, model_validator
 
 from .db import connect
+from .object_store import read_file
 from .timecard import Input, MONTH
 
 Kind = Literal["hours", "issues", "closings"]
@@ -87,10 +88,12 @@ def mount(api,config,actor,scope,render):
                              (company_id,)).fetchone()
             if usage[0]>=MAX_COUNT or usage[1]+len(raw)>MAX_BYTES:
                 raise HTTPException(409,"Limite de armazenamento de relatórios da empresa atingido. Nenhum arquivo foi apagado.")
-            rid=db.execute("""INSERT INTO generated_report(company_id,month,kind,origin,item_id,author,
-                request_id,fingerprint,filename,content,sha256,size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            objects = getattr(db, "objects", None)
+            column, stored = ("object_key", objects.put(company_id, "report", digest, raw)) if objects else ("content", raw)
+            rid=db.execute(f"""INSERT INTO generated_report(company_id,month,kind,origin,item_id,author,
+                request_id,fingerprint,filename,{column},sha256,size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (company_id,data.month,data.kind,"detail" if data.item_id else "page",data.item_id,user["username"],
-                 key,fingerprint,filename,raw,digest,len(raw))).lastrowid
+                 key,fingerprint,filename,stored,digest,len(raw))).lastrowid
             row=db.execute(f"SELECT {META} FROM generated_report WHERE company_id=? AND id=?",(company_id,rid)).fetchone()
             return dict(row)
 
@@ -117,13 +120,12 @@ def mount(api,config,actor,scope,render):
         with connect(config.database) as db:
             db.execute("BEGIN")
             scope(db,user,company_id,True)
-            row=db.execute("SELECT content,sha256,size,id FROM generated_report WHERE company_id=? AND id=?",
+            metadata = ",object_key" if hasattr(db, "objects") else ""
+            row=db.execute(f"SELECT content,sha256,size,id{metadata} FROM generated_report WHERE company_id=? AND id=?",
                            (company_id,report_id)).fetchone()
             if row is None:
                 raise HTTPException(404,"Relatório gerado indisponível.")
-            raw=row["content"]
-            if not isinstance(raw,bytes) or len(raw)!=row["size"] or sha256(raw).hexdigest()!=row["sha256"]:
-                raise HTTPException(409,"Arquivo com divergência de integridade.")
+            raw = read_file(db, row, company_id, "report", "content", size_column="size")
             # No client-controlled filename, path or response MIME.
             return Response(raw,media_type="text/csv",headers={**NO_STORE,
                             "X-Content-SHA256":row["sha256"],

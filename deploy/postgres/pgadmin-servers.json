@@ -1,0 +1,1 @@
+{"Servers":{"1":{"Name":"PostgreSQL do Ponto Manager","Group":"Ponto Manager","Host":"postgres","Port":5432,"MaintenanceDB":"ponto","Username":"ponto_admin","SSLMode":"prefer"}}}

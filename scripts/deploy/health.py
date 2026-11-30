@@ -4,7 +4,6 @@ import os
 import sqlite3
 import sys
 import time
-from contextlib import closing
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
@@ -24,13 +23,24 @@ def check(service):
             raise ValueError("frontend ausente")
     else:
         raise ValueError("serviço inválido")
-    db = Path(os.environ["PONTO_WEB_DATABASE"])
-    with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as connection:
-        connection.execute("SELECT id FROM company LIMIT 1").fetchone()
+    from app.config import Config
+    from app.db import connect
+    from app.postgres import PostgresTarget
+    from app.worker import check_store
+
+    target = Config.from_env().database
+    if isinstance(target, PostgresTarget):
+        # New runtime checks PostgreSQL and the private object bucket.
+        check_store(target)
+    else:
+        # Keep the original independent probe for the legacy SQLite stack.
+        with connect(target, readonly=True) as connection:
+            connection.execute("SELECT id FROM company LIMIT 1").fetchone()
 
 
 if __name__ == "__main__":
     try:
+        sys.path.insert(0, str(Path.cwd()))
         check(sys.argv[1])
-    except (ValueError, OSError, sqlite3.Error, KeyError) as error:
+    except (ValueError, OSError, sqlite3.Error, KeyError, RuntimeError) as error:
         sys.exit(f"health: {type(error).__name__}")

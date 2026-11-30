@@ -71,10 +71,17 @@ def persist(db, device, filename, original, actor, *, advance=False):
             raise InvalidAfd("Lacuna de NSR: checkpoint mantido")
     fingerprint = hashlib.sha256(original).hexdigest()
     filename = PurePosixPath(filename.replace("\\", "/")).name[:140] or "afd.txt"
-    db.execute(
-        "INSERT OR IGNORE INTO afd(device_id,sha256,filename,original,origin,actor) VALUES (?,?,?,?,?,?)",
-        (device["id"], fingerprint, filename, original, "connector" if advance else "upload", actor),
-    )
+    existing = db.execute("SELECT id FROM afd WHERE device_id=? AND sha256=?", (device["id"], fingerprint)).fetchone()
+    if not existing:
+        obj = getattr(db, "objects", None)
+        source = "connector" if advance else "upload"
+        if obj:
+            key = obj.put(device["company_id"], "afd", fingerprint, original)
+            db.execute("""INSERT OR IGNORE INTO afd(device_id,sha256,filename,object_key,object_size,origin,actor)
+                          VALUES (?,?,?,?,?,?,?)""", (device["id"], fingerprint, filename, key, len(original), source, actor))
+        else:
+            db.execute("""INSERT OR IGNORE INTO afd(device_id,sha256,filename,original,origin,actor)
+                          VALUES (?,?,?,?,?,?)""", (device["id"], fingerprint, filename, original, source, actor))
     afd_id = db.execute("SELECT id FROM afd WHERE device_id=? AND sha256=?", (device["id"], fingerprint)).fetchone()[0]
     db.execute("INSERT OR IGNORE INTO afd_receipt(afd_id,origin,actor,filename) VALUES (?,?,?,?)",
                (afd_id,"connector" if advance else "upload",actor,filename))

@@ -151,7 +151,7 @@ def mount(api, config, actor, scope, person):
             if start < e["admitted"] or (e["dismissed"] and end != e["dismissed"]):
                 raise HTTPException(422,"Confira admissão e término do vínculo antes de registrar o aviso.")
             try:
-                db.execute("""INSERT INTO schedule_notice(employee_id,start,end,work_through,arrangement,reason,actor)
+                db.execute("""INSERT INTO schedule_notice(employee_id,start,"end",work_through,arrangement,reason,actor)
                     VALUES (?,?,?,?,?,?,?)""",(employee_id,start,end,data.work_through.isoformat() if data.work_through else None,
                     data.arrangement,data.reason,user["username"]))
             except sqlite3.IntegrityError:

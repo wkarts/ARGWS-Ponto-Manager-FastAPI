@@ -1,0 +1,152 @@
+name: ${PONTO_STACK_NAME:-ponto-manager}
+x-app: &app
+  image: "${PONTO_WEB_IMAGE:?Informe a imagem do Ponto Manager}"
+  pull_policy: "${PONTO_PULL_POLICY:-always}"
+  read_only: true
+  init: true
+  user: "10001:10001"
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,nosuid,nodev,noexec,mode=1777"]
+  volumes:
+    - type: bind
+      source: "${PONTO_SECRET_DIR:?}/app"
+      target: /run/ponto
+      read_only: true
+      bind: {create_host_path: false}
+x-context: &context
+  PONTO_WEB_REQUIRE_POSTGRES: "1"
+  PONTO_WEB_POSTGRES_DSN_FILE: /run/ponto/postgres.dsn
+  PONTO_WEB_REQUIRE_S3: "1"
+  PONTO_WEB_S3_ENDPOINT: http://minio:9000
+  PONTO_WEB_S3_BUCKET: ponto-arquivos
+  PONTO_WEB_S3_ACCESS_KEY_FILE: /run/ponto/s3.user
+  PONTO_WEB_S3_SECRET_KEY_FILE: /run/ponto/s3.password
+  PONTO_WEB_S3_REGION: us-east-1
+services:
+  web:
+    <<: *app
+    networks: [front, private]
+    ports: ["127.0.0.1:${PONTO_WEB_PORT:-48150}:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    environment:
+      <<: *context
+      FORWARDED_ALLOW_IPS: "${PONTO_WEB_PROXY_IPS:-127.0.0.1}"
+      PONTO_WEB_BOOTSTRAP_TOKEN_FILE: "${PONTO_WEB_BOOTSTRAP_TOKEN_FILE:-}"
+      PONTO_WEB_BOOTSTRAP_ORIGIN: "${PONTO_WEB_BOOTSTRAP_ORIGIN:-}"
+    healthcheck:
+      test: [CMD, python, /usr/local/bin/ponto-health, web]
+      interval: 8s
+      timeout: 6s
+      retries: 20
+  worker:
+    <<: *app
+    profiles: [worker]
+    networks: [private]
+    depends_on:
+      web: {condition: service_healthy}
+    environment:
+      <<: *context
+      PONTO_WEB_WORKER_HEARTBEAT_FILE: /tmp/ponto-worker.heartbeat
+    command: [python, -m, app.worker]
+    healthcheck:
+      test: [CMD, python, /usr/local/bin/ponto-health, worker]
+      interval: 10s
+      timeout: 6s
+      retries: 15
+  postgres:
+    image: "${PONTO_POSTGRES_IMAGE:?Informe o PostgreSQL publicado}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      POSTGRES_DB: ponto
+      POSTGRES_USER: ponto_admin
+      POSTGRES_PASSWORD_FILE: /run/db-secret/admin.password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - "${PONTO_SECRET_DIR:?}/postgres:/run/db-secret:ro"
+      - ./init-postgres.sh:/docker-entrypoint-initdb.d/00-ponto-app.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, -h, "127.0.0.1", -U, ponto_admin, -d, ponto]
+      interval: 4s
+      timeout: 3s
+      retries: 32
+  minio-data-init:
+    image: "${PONTO_MINIO_IMAGE:?Informe o MinIO publicado}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    user: "0:0"
+    network_mode: none
+    volumes: [minio_data:/objects]
+    entrypoint: [/bin/sh, -ec, "chown 10001:10001 /objects && chmod 0700 /objects"]
+  minio:
+    image: "${PONTO_MINIO_IMAGE:?Informe o MinIO publicado}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    restart: unless-stopped
+    networks: [private]
+    user: "10001:10001"
+    depends_on:
+      minio-data-init: {condition: service_completed_successfully}
+    command: [server, /objects]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/minio/root.user
+      MINIO_ROOT_PASSWORD_FILE: /run/minio/root.password
+      MINIO_BROWSER: "off"
+      HOME: /tmp
+    volumes:
+      - minio_data:/objects
+      - "${PONTO_SECRET_DIR:?}/minio:/run/minio:ro"
+  minio-init:
+    image: "${PONTO_MINIO_IMAGE:?Informe o MinIO publicado}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    networks: [private]
+    user: "10001:10001"
+    depends_on:
+      minio: {condition: service_started}
+    entrypoint: [/bin/sh, /run/init-minio.sh]
+    environment: {MC_CONFIG_DIR: /tmp}
+    tmpfs: [/tmp]
+    volumes:
+      - "${PONTO_SECRET_DIR:?}/minio:/run/minio:ro"
+      - "${PONTO_SECRET_DIR:?}/app:/run/ponto:ro"
+      - ./init-minio.sh:/run/init-minio.sh:ro
+  pgadmin:
+    image: "${PONTO_PGADMIN_IMAGE:-ponto-pgadmin-configure-before-use:required}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    profiles: [tools]
+    restart: unless-stopped
+    networks: [front, private]
+    ports: ["127.0.0.1:${PONTO_PGADMIN_PORT:-48154}:5050"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      PGADMIN_LISTEN_PORT: "5050"
+      PGADMIN_DEFAULT_EMAIL: "${PONTO_PGADMIN_EMAIL:-admin@ponto.example.com}"
+      PGADMIN_DEFAULT_PASSWORD_FILE: /run/pgadmin/password
+      PGADMIN_DISABLE_POSTFIX: "1"
+      PGADMIN_CONFIG_ALLOW_SAVE_PASSWORD: "False"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - "${PONTO_SECRET_DIR:?}/pgadmin:/run/pgadmin:ro"
+      - ./pgadmin-servers.json:/pgadmin4/servers.json:ro
+  redis:
+    image: "${PONTO_REDIS_IMAGE:-ponto-redis-configure-before-use:required}"
+    pull_policy: "${PONTO_PULL_POLICY:-always}"
+    profiles: [redis]
+    restart: unless-stopped
+    networks: [private]
+    command: [redis-server, /run/redis/redis.conf]
+    volumes:
+      - redis_data:/data
+      - "${PONTO_SECRET_DIR:?}/redis:/run/redis:ro"
+networks:
+  front: {}
+  private: {internal: true}
+volumes:
+  postgres_data: {}
+  minio_data: {}
+  pgadmin_data: {}
+  redis_data: {}
